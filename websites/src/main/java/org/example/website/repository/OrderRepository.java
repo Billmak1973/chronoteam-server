@@ -342,4 +342,25 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             "AND o.createdAt >= :startOfDay AND o.createdAt < :endOfDay")
     long countTodayOfflineOrders(@Param("startOfDay") LocalDateTime startOfDay,
                                  @Param("endOfDay") LocalDateTime endOfDay);
+
+    /**
+     * 統計今日各渠道（線上/門店）的出售明細
+     * 【件數定義】= Σ order_item.quantity（一項訂單多項物品，每項數量相加）
+     * 【筆數定義】= COUNT(DISTINCT order_id)
+     * 僅計入 PAID / SHIPPED / COMPLETED，排除 PENDING 與 CANCELLED。
+     *
+     * @return Object[]: [order_source, store_name, total_items(件數), total_orders(筆數)]
+     */
+    @Query(value = "SELECT o.order_source, s.name, " +
+            "COALESCE(SUM(oi.quantity), 0) AS total_items, " +
+            "COUNT(DISTINCT o.order_id) AS total_orders " +
+            "FROM orders o " +
+            "JOIN order_item oi ON o.order_id = oi.order_id " +
+            "LEFT JOIN offline_stores s ON o.offline_store_id = s.store_id " +
+            "WHERE o.created_at >= :start AND o.created_at < :end " +
+            "  AND o.order_status IN ('PAID', 'SHIPPED', 'COMPLETED') " +
+            "GROUP BY o.order_source, s.store_id, s.name",
+            nativeQuery = true)
+    List<Object[]> countTodayOrderItemsGroupedByChannel(@Param("start") LocalDateTime start,
+                                                        @Param("end") LocalDateTime end);
 }

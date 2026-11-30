@@ -176,4 +176,5 @@ public interface SellApplicationRepository extends JpaRepository<SellApplication
                                          @Param("end") LocalDateTime end,
                                          @Param("storeId") String storeId);
 
+    long countByStatusAndStoreId(SellApplication.ApplicationStatus status, String storeId);
 }

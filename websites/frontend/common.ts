@@ -1,6 +1,7 @@
 // ==========================================
 // 1. 全局類型宣告 (讓 TS 認識 Thymeleaf 注入的變量與全局函數)
 // ==========================================
+//npx esbuild src/common.ts --bundle --format=iife --global-name=ChronoTeamApp --outfile=../src/main/resources/static/js/common.js
 declare global {
     interface Window {
         isLoggedIn: boolean;
@@ -28,8 +29,11 @@ interface CartState {
     isOpen: boolean;
     pendingDeleteId: number | null;
     selectedItems: Set<number>;
+    // 【補全】後端返回的默認配送值 (如 "ONLINE" 或 "STORE_1")
+    defaultDeliveryValue: string;
     setIsOpen: (isOpen: boolean) => void;
     setPendingDeleteId: (id: number | null) => void;
+    setDefaultDeliveryValue: (val: string) => void;
     toggleSelection: (cartId: number, isChecked: boolean) => void;
 }
 
@@ -37,8 +41,10 @@ export const useCartStore = create<CartState>((set, get) => ({
     isOpen: false,
     pendingDeleteId: null,
     selectedItems: new Set<number>(),
+    defaultDeliveryValue: 'ONLINE',
     setIsOpen: (isOpen) => set({ isOpen }),
     setPendingDeleteId: (id) => set({ pendingDeleteId: id }),
+    setDefaultDeliveryValue: (val) => set({ defaultDeliveryValue: val }),
     toggleSelection: (cartId, isChecked) => {
         const selectedItems = new Set(get().selectedItems);
         if (isChecked) selectedItems.add(cartId);
@@ -68,11 +74,37 @@ export const useAuthStore = create<AuthState>((set) => ({
 // ==========================================
 // 3. 模塊接口定義
 // ==========================================
+
+// 【新增】後端返回的配送選項結構
+interface DeliveryOption {
+    value: string;
+    label: string;
+    icon?: string;
+    storeId?: number | null;
+}
+
+// 【新增】後端返回的購物車項結構
+interface CartApiItem {
+    cartId: number;
+    quantity: number;
+    price: number;
+    selected?: boolean;
+    storeName?: string | null;
+    product: {
+        productId: number;
+        description: string;
+        image: string;
+        stock: number;
+    };
+}
+
 interface CartModule {
     toggleDropdown: (event?: Event) => void;
     calculateSelectedTotal: () => void;
     loadItems: () => Promise<void>;
-    renderItems: (cartItems: any[], totalAmount: number) => void;
+    renderItems: (cartItems: CartApiItem[], totalAmount: number, deliveryOptions?: DeliveryOption[]) => void;
+    // 【補全】渲染配送下拉選單
+    renderDeliveryDropdown: (options: DeliveryOption[] | undefined) => void;
     toggleSelection: (cartId: number, isChecked: boolean) => Promise<void>;
     updateQuantity: (cartId: number, newQuantity: number) => Promise<void>;
     removeFromCart: (productId: number) => void;
@@ -168,7 +200,6 @@ window.addToCart = addToCart;
 
 // ==========================================
 // 5. 模塊 1: 購物車模塊
-//在原本的 common.js 中，狀態是掛載在 window.ChronoTeam.cart 上的。現在，所有的狀態讀取和修改都通過 Zustand 的 getState() 和 set() 來完成：
 // ==========================================
 export const Cart: CartModule = {
     toggleDropdown: (event?: Event) => {
@@ -207,20 +238,25 @@ export const Cart: CartModule = {
             const response = await fetch('/cart/api/list');
             const data = await response.json();
             if (data.success) {
-                Cart.renderItems(data.cartItems, data.totalAmount);
+                // 【補全】保存後端返回的默認配送值
+                useCartStore.getState().setDefaultDeliveryValue(data.defaultDeliveryValue || 'ONLINE');
+                // 【補全】必須傳遞第三個參數 deliveryOptions
+                Cart.renderItems(data.cartItems, data.totalAmount, data.deliveryOptions);
                 window.updateCartBadge(data.cartCount);
                 useCartStore.getState().selectedItems.clear();
-                data.cartItems.forEach((item: any) => {
+                data.cartItems.forEach((item: CartApiItem) => {
                     if (item.selected !== false) useCartStore.getState().selectedItems.add(item.cartId);
                 });
                 Cart.calculateSelectedTotal();
+                return Promise.resolve();
             }
         } catch (error) {
             console.error('加載購物車失敗:', error);
+            return Promise.reject(error);
         }
     },
 
-    renderItems: (cartItems, totalAmount) => {
+    renderItems: (cartItems, totalAmount, deliveryOptions) => {
         const container = document.getElementById('cartItemsContainer');
 
         // 1. 嚴格校驗容器是否存在且位於正確的下拉菜單內
@@ -244,36 +280,17 @@ export const Cart: CartModule = {
         }
 
         let html = '';
-        cartItems.forEach((item: any) => { // 臨時使用 any 確保能拿到所有動態字段
+        cartItems.forEach((item: CartApiItem) => {
             const isChecked = item.selected !== false;
             if (isChecked) useCartStore.getState().selectedItems.add(item.cartId);
 
-            // 3. 【核心修復】獲取店鋪名稱並強制生成 HTML
-            // 兼容後端可能傳回 null, undefined, "" 的情況
-            const rawStoreName = item.storeName || item.store_name || '';
-            const storeName = String(rawStoreName).trim();
+            // 3. 【補全】直接從 item.storeName 獲取，兼容後端扁平化數據結構
+            const storeName = item.storeName ? String(item.storeName).trim() : '';
 
-            let storeNameHtml = '';
-            if (storeName) {
-                // 使用內聯樣式 !important 防止被全局 CSS 隱藏
-                storeNameHtml = `
-                <div class="cart-item-store" style="
-                    font-size: 0.75rem !important; 
-                    color: #6c757d !important; 
-                    margin-top: 4px !important; 
-                    display: flex !important; 
-                    align-items: center !important; 
-                    gap: 4px !important;
-                    visibility: visible !important;
-                ">
-                    <i class="fas fa-store" style="color: #d4af37; font-size: 0.7rem;"></i>
-                    <span>來自：${storeName}</span>
-                </div>
-            `;
-            } else {
-                // 調試用：如果沒顯示，取消下面這行的註釋來確認是否進入了 else
-                // storeNameHtml = `<div style="color:red; font-size:10px;">[DEBUG: 無店鋪數據]</div>`;
-            }
+            // 僅當有店鋪名稱時才渲染 HTML
+            const storeHtml = storeName
+                ? `<div class="cart-item-store"><i class="fas fa-map-marker-alt"></i> 來自 ${storeName}</div>`
+                : '';
 
             // 4. 拼接商品卡片 HTML
             html += `<div class="cart-item" data-cart-id="${item.cartId}" data-product-id="${item.product.productId}">
@@ -286,11 +303,8 @@ export const Cart: CartModule = {
             </div>
             <div class="cart-item-info">
                 <div class="cart-item-name">${item.product.description}</div>
-                
-                <!-- 【插入點】店鋪名稱 -->
-                ${storeNameHtml}
-                
                 <div class="cart-item-price">HK$ ${window.formatPrice(item.price)}</div>
+                ${storeHtml}
                 <div class="cart-item-quantity">
                     <button class="qty-btn" onclick="window.Cart.updateQuantity(${item.cartId}, ${item.quantity - 1})" ${item.quantity <= 1 ? 'disabled' : ''}>-</button>
                     <span class="qty-value">${item.quantity}</span>
@@ -304,9 +318,77 @@ export const Cart: CartModule = {
         container.innerHTML = html;
         const totalEl = document.getElementById('cartTotalAmount');
         if (totalEl) totalEl.textContent = 'HK$ ' + window.formatPrice(totalAmount);
+
+        // 【補全】渲染配送下拉選單
+        Cart.renderDeliveryDropdown(deliveryOptions);
     },
 
-    //在 toggleSelection (勾選/取消勾選商品) 中，Zustand 的價值體現得淋漓盡致。它讓狀態的修改變得可預測、可追蹤
+    // 【補全函數】渲染下拉選單並綁定變更事件 (已整合智能默認值邏輯)
+    renderDeliveryDropdown: (options) => {
+        // 1. 移除舊的下拉選單（如果存在）
+        const oldDropdown = document.getElementById('cart-delivery-dropdown');
+        if (oldDropdown) oldDropdown.remove();
+
+        // 2. 如果沒有選項，不渲染
+        if (!options || options.length === 0) return;
+
+        // 3. 對比 Cart.defaultDeliveryValue 來決定是否加 selected
+        const currentDefault = useCartStore.getState().defaultDeliveryValue || 'ONLINE';
+
+        const optionsHtml = options.map(opt => {
+            const isSelected = opt.value === currentDefault ? 'selected' : '';
+            return `<option value="${opt.value}" data-store-id="${opt.storeId || ''}" ${isSelected}>${opt.icon || ''} ${opt.label}</option>`;
+        }).join('');
+
+        const dropdownHtml = `
+            <div id="cart-delivery-dropdown" style="margin-top: 15px; padding: 10px; background: #f8f9fa; border-radius: 8px; border: 1px solid #e9ecef;">
+                <label style="font-size: 0.85rem; color: #6c757d; margin-bottom: 5px; display: block; font-weight: 600;">
+                    <i class="fas fa-shipping-fast"></i> 選擇配送/取貨方式：
+                </label>
+                <select id="cart-delivery-select" style="width: 100%; padding: 8px 12px; border: 1px solid #ced4da; border-radius: 6px; font-size: 0.9rem; background: white; cursor: pointer; outline: none;">
+                    ${optionsHtml}
+                </select>
+            </div>
+        `;
+
+        // 4. 插入 DOM
+        const cartFooter = document.querySelector('.cart-footer');
+        if (cartFooter) {
+            cartFooter.insertAdjacentHTML('afterbegin', dropdownHtml);
+        } else {
+            const container = document.getElementById('cartItemsContainer');
+            if (container) container.insertAdjacentHTML('beforeend', dropdownHtml);
+        }
+
+        // 5. 綁定 change 事件
+        const selectEl = document.getElementById('cart-delivery-select');
+        if (selectEl) {
+            selectEl.addEventListener('change', async function (this: HTMLSelectElement) {
+                const selectedOption = this.options[this.selectedIndex];
+                const storeId = selectedOption.getAttribute('data-store-id');
+
+                // 構建請求參數：網購(ONLINE) storeId 為空；門店傳遞具體 ID
+                const params = new URLSearchParams();
+                if (storeId && storeId !== '') params.append('storeId', storeId);
+
+                try {
+                    // 調用後端 API 批量更新 selected 狀態（後端只負責「取消選中不符合條件的商品」）
+                    const response = await fetch(`/cart/api/update-selection-by-delivery?${params.toString()}`, { method: 'PUT' });
+                    if (response.ok) {
+                        // 重新加載購物車數據並渲染，反映後端取消選中後的最新狀態
+                        await Cart.loadItems();
+                        window.showNotification(`✅ 已切換為「${selectedOption.text.trim()}」模式 (不符商品已取消選中)`);
+                    } else {
+                        window.showNotification('❌ 切換配送方式失敗', true);
+                    }
+                } catch (error) {
+                    console.error('更新購物車選中狀態錯誤:', error);
+                    window.showNotification('❌ 網絡錯誤', true);
+                }
+            });
+        }
+    },
+
     toggleSelection: async (cartId: number, isChecked: boolean) => {
         useCartStore.getState().toggleSelection(cartId, isChecked);
         try {
@@ -339,6 +421,7 @@ export const Cart: CartModule = {
                 }
             }
             window.showNotification('❌ 網絡錯誤，同步失敗', true);
+            return;
         }
         Cart.calculateSelectedTotal();
     },
@@ -356,11 +439,9 @@ export const Cart: CartModule = {
         if (detailQtyElement) detailQtyElement.textContent = newQuantity.toString();
 
         if (detailQtyElement) {
-            // 【修復處 1】：添加 as HTMLElement | null 類型斷言
             const detailCartItem = detailQtyElement.closest('.cart-item') as HTMLElement | null;
             const price = parseFloat(detailCartItem?.dataset.price || '0');
             const subtotalSpan = detailCartItem?.querySelector('.item-subtotal span');
-
             if (subtotalSpan) subtotalSpan.textContent = (price * newQuantity).toLocaleString('zh-HK');
             if (typeof window.updateCartTotal === 'function') window.updateCartTotal();
             if (typeof window.updateSelectedCount === 'function') window.updateSelectedCount();
@@ -377,13 +458,10 @@ export const Cart: CartModule = {
                 // 回滾 UI
                 if (navQtyElement) navQtyElement.textContent = originalNavQty.toString();
                 if (detailQtyElement) detailQtyElement.textContent = originalDetailQty.toString();
-
                 if (detailQtyElement) {
-                    // 【修復處 2】：添加 as HTMLElement | null 類型斷言
                     const detailCartItem = detailQtyElement.closest('.cart-item') as HTMLElement | null;
                     const price = parseFloat(detailCartItem?.dataset.price || '0');
                     const subtotalSpan = detailCartItem?.querySelector('.item-subtotal span');
-
                     if (subtotalSpan) subtotalSpan.textContent = (price * originalDetailQty).toLocaleString('zh-HK');
                     if (typeof window.updateCartTotal === 'function') window.updateCartTotal();
                     if (typeof window.updateSelectedCount === 'function') window.updateSelectedCount();
@@ -392,17 +470,12 @@ export const Cart: CartModule = {
             }
         } catch (error) {
             console.error('更新購物車失敗:', error);
-
-            // 網絡錯誤回滾 UI
             if (navQtyElement) navQtyElement.textContent = originalNavQty.toString();
             if (detailQtyElement) detailQtyElement.textContent = originalDetailQty.toString();
-
             if (detailQtyElement) {
-                // 【修復處 3】：添加 as HTMLElement | null 類型斷言
                 const detailCartItem = detailQtyElement.closest('.cart-item') as HTMLElement | null;
                 const price = parseFloat(detailCartItem?.dataset.price || '0');
                 const subtotalSpan = detailCartItem?.querySelector('.item-subtotal span');
-
                 if (subtotalSpan) subtotalSpan.textContent = (price * originalDetailQty).toLocaleString('zh-HK');
                 if (typeof window.updateCartTotal === 'function') window.updateCartTotal();
                 if (typeof window.updateSelectedCount === 'function') window.updateSelectedCount();
@@ -474,11 +547,12 @@ export const Cart: CartModule = {
             window.showNotification('❌ 請先登入！', true);
             return;
         }
-        // 直接從 Store 中讀取選中的商品數量，不需要去遍歷 DOM 節點
         if (useCartStore.getState().selectedItems.size === 0) {
             window.showNotification('❌ 請至少選擇一件商品！', true);
             return;
         }
+        const btn = document.querySelector('.checkout-btn');
+        const originalText = btn?.innerHTML || '';
         try {
             const response = await fetch('/checkout/api/create', {
                 method: 'POST',
@@ -490,10 +564,12 @@ export const Cart: CartModule = {
                 window.location.href = `/checkout?orderNo=${result.data}`;
             } else {
                 window.showNotification('❌ ' + (result.message || '創建訂單失敗'), true);
+                if (btn) btn.innerHTML = originalText;
             }
         } catch (error) {
             console.error('結賬錯誤:', error);
             window.showNotification('❌ 網絡錯誤', true);
+            if (btn) btn.innerHTML = originalText;
         }
     }
 };
@@ -509,6 +585,8 @@ export const Auth: AuthModule = {
         if (modal) {
             modal.style.display = 'flex';
             document.body.style.overflow = 'hidden';
+            const msg = document.getElementById('registerMsg');
+            if (msg) msg.textContent = '';
             const form = document.getElementById('registerForm') as HTMLFormElement;
             if (form) form.reset();
         }
@@ -527,6 +605,8 @@ export const Auth: AuthModule = {
         if (modal) {
             modal.style.display = 'flex';
             document.body.style.overflow = 'hidden';
+            const msg = document.getElementById('loginMsg');
+            if (msg) msg.textContent = '';
             const form = document.getElementById('loginForm') as HTMLFormElement;
             if (form) form.reset();
         }
@@ -564,6 +644,7 @@ export const Auth: AuthModule = {
         const msg = document.getElementById('registerMsg');
         if (!msg) return;
 
+        // 1. 密碼一致性校驗
         if ((form.elements.namedItem('password') as HTMLInputElement).value !== (form.elements.namedItem('confirmPassword') as HTMLInputElement).value) {
             msg.textContent = '❌ 兩次密碼輸入不一致';
             msg.style.color = 'var(--accent)';
@@ -571,9 +652,12 @@ export const Auth: AuthModule = {
             return;
         }
 
+        // 2. 獲取地址輸入框 (使用 ID 獲取更穩妥)
         const addressInput = document.getElementById('regAddress') as HTMLInputElement;
+        // 【核心】級聯選擇器已經自動將「區域 + 行政區」寫入 regAddress，直接取值即可
         const fullAddress = addressInput ? addressInput.value.trim() : '';
 
+        // 3. 簡單校驗：如果填寫了地址，確保它不為空
         if (fullAddress && fullAddress.length < 3) {
             msg.textContent = '❌ 詳細地址不能為空！';
             msg.style.color = 'var(--accent)';
@@ -586,6 +670,7 @@ export const Auth: AuthModule = {
 
         msg.textContent = '';
         try {
+            // 4. 構建發送至後端的數據 (後端 UserService 會直接使用 fullAddress)
             const formData = {
                 username: (form.elements.namedItem('username') as HTMLInputElement).value.trim(),
                 name: (form.elements.namedItem('name') as HTMLInputElement).value.trim(),
@@ -651,12 +736,14 @@ export const Auth: AuthModule = {
                 let errorMsg = result.message || '用戶名或密碼錯誤';
                 if (errorMsg.startsWith('USER_NOT_FOUND:')) {
                     errorMsg = '❌ 該用戶名不存在';
-                    (form.querySelector('input[name="username"]') as HTMLElement).classList.add('shake');
-                    setTimeout(() => (form.querySelector('input[name="username"]') as HTMLElement).classList.remove('shake'), 500);
+                    const input = form.querySelector('input[name="username"]') as HTMLElement;
+                    input.classList.add('shake');
+                    setTimeout(() => input.classList.remove('shake'), 500);
                 } else if (errorMsg.startsWith('INVALID_PASSWORD:')) {
                     errorMsg = '❌ 輸入密碼不正確';
-                    (form.querySelector('input[name="password"]') as HTMLElement).classList.add('shake');
-                    setTimeout(() => (form.querySelector('input[name="password"]') as HTMLElement).classList.remove('shake'), 500);
+                    const input = form.querySelector('input[name="password"]') as HTMLElement;
+                    input.classList.add('shake');
+                    setTimeout(() => input.classList.remove('shake'), 500);
                 } else {
                     errorMsg = '❌ ' + errorMsg;
                 }
@@ -716,6 +803,7 @@ export const NotificationSys: NotificationModule = {
             const response = await fetch('/api/notifications/unread-count');
             const data: any = await response.json();
 
+            // 1. 更新消息通知紅點
             const msgBadge = document.getElementById('notificationBadge');
             if (msgBadge) {
                 if (data.messageCount > 0) {
@@ -726,6 +814,7 @@ export const NotificationSys: NotificationModule = {
                 }
             }
 
+            // 2. 更新系統通知紅點
             const sysBadge = document.getElementById('systemNotificationBadge');
             if (sysBadge) {
                 if (data.systemCount > 0) {
@@ -736,6 +825,9 @@ export const NotificationSys: NotificationModule = {
                 }
             }
 
+            // ==========================================
+            // 【核心功能】：智能跳轉邏輯 (優先級規則：回復 > @提及 > 點贊)
+            // ==========================================
             let targetTab = 'MY';
             if (data.replyCount > 0) targetTab = 'REPLY';
             else if (data.mentionCount > 0) targetTab = 'MENTION';
@@ -765,6 +857,7 @@ const RegionCascade = {
         const districtSelect = document.getElementById('districtSelect') as HTMLSelectElement;
         const addressInput = document.getElementById('regAddress') as HTMLInputElement;
 
+        // 核心修復：安全護欄！common.js 全局加載，非註冊彈窗頁面這些元素是 null
         if (!regionSelect || !districtSelect || !addressInput) return;
 
         const districtData: Record<string, string[]> = {
@@ -773,12 +866,12 @@ const RegionCascade = {
             新界: ['荃湾区', '屯门区', '元朗区', '北区', '大埔区', '西贡区', '沙田区', '葵青区', '离岛区'],
         };
 
+        // 1. 監聽第一級下拉框變化
         regionSelect.addEventListener('change', function () {
             const selectedRegion = this.value;
             districtSelect.innerHTML = '<option value="">请选择行政区</option>';
             districtSelect.disabled = true;
             districtSelect.style.backgroundColor = '#f8f9fa';
-
             if (selectedRegion && districtData[selectedRegion]) {
                 districtSelect.disabled = false;
                 districtSelect.style.backgroundColor = 'white';
@@ -791,6 +884,7 @@ const RegionCascade = {
             }
         });
 
+        // 2. 監聽第二級下拉框變化 -> 自動填入地址欄
         districtSelect.addEventListener('change', function () {
             const region = regionSelect.value;
             const district = this.value;
@@ -807,6 +901,7 @@ const RegionCascade = {
             }
         });
 
+        // 核心修復：必須指定 registerForm，避免抓到頁面第一個表單（通常是登入表單）
         const registerForm = document.getElementById('registerForm');
         if (registerForm) {
             registerForm.addEventListener('submit', function (e: Event) {
@@ -824,7 +919,7 @@ const RegionCascade = {
 };
 
 // ==========================================
-// 9. 模塊 5: 滾動通知功能
+// 9. 模塊 5: 滾動通知功能 (已整合 LTR 反轉 + 動態速度計算 + 間隔設置)
 // ==========================================
 async function loadScrollingNotification() {
     try {
@@ -839,6 +934,7 @@ async function loadScrollingNotification() {
             return;
         }
 
+        // 【核心】根據方向重建 DOM 節點，實現 LTR 模式下的字符反轉
         const text = config.notificationText;
         const scrollEnabled = config.scrollEnabled !== 'false';
         const direction = config.scrollDirection || 'rtl';
@@ -847,6 +943,7 @@ async function loadScrollingNotification() {
         notificationText.style.whiteSpace = 'nowrap';
 
         if (scrollEnabled && direction === 'ltr') {
+            // LTR：將文字拆分為字符數組並反轉，配合動畫視覺上首字最先從左邊出來
             const chars = text.split('').reverse();
             for (const char of chars) {
                 const span = document.createElement('span');
@@ -854,6 +951,7 @@ async function loadScrollingNotification() {
                 notificationText.appendChild(span);
             }
         } else {
+            // RTL 方向或固定顯示模式均保持原始文字順序
             for (const char of text) {
                 const span = document.createElement('span');
                 span.textContent = char;
@@ -870,10 +968,12 @@ async function loadScrollingNotification() {
             notificationText.classList.remove('is-scrolling-rtl', 'is-scrolling-ltr');
             const speed = config.scrollSpeed || 'normal';
             const intervalSeconds = parseFloat(config.scrollInterval) || 0;
-            let secondsPerChar = 1.4;
+
+            let secondsPerChar = 1.4; // 默認 (中速)
             if (speed === 'slow') secondsPerChar = 1.7;
             else if (speed === 'fast') secondsPerChar = 1.2;
 
+            // 總週期時間 = 純滾動時間 + 用戶設置的靜止間隔時間
             const totalChars = text.length;
             const pureScrollDuration = totalChars * secondsPerChar;
             const totalCycleDuration = pureScrollDuration + intervalSeconds;
@@ -887,6 +987,7 @@ async function loadScrollingNotification() {
                 notificationText.style.animationDuration = `${finalDuration}s`;
             }
         } else {
+            // 固定模式：移除所有滚动类名
             notificationText.classList.remove('is-scrolling-rtl', 'is-scrolling-ltr');
             notificationText.style.animation = 'none';
         }
@@ -909,6 +1010,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (e.target === loginModal) Auth.closeLoginModal();
         });
     }
+
     const registerModal = document.getElementById('registerModal');
     if (registerModal) {
         registerModal.addEventListener('click', (e) => {
@@ -916,19 +1018,61 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // 購物車初始化 (在 Auth 模塊加載後執行更安全)
     if (document.querySelector('.nav-dropdown') && typeof Cart !== 'undefined') {
         Cart.loadItems();
     }
 
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-            Auth.closeRegisterModal();
-            Auth.closeLoginModal();
-            Auth.closeLogoutModal();
-            Cart.closeDeleteModal();
+    // 購物車外部點擊關閉
+    document.addEventListener('click', (e) => {
+        const cartDropdown = document.getElementById('cartDropdown');
+        if (cartDropdown && !cartDropdown.contains(e.target as Node)) {
+            cartDropdown.style.display = 'none';
+            useCartStore.getState().setIsOpen(false);
         }
     });
 
+    // 購物車 hover 容器 mouseleave 關閉
+    const cartDropdownEl = document.getElementById('cartDropdown');
+    const cartNavContainer = cartDropdownEl ? cartDropdownEl.closest('.nav-dropdown') : null;
+    if (cartNavContainer) {
+        cartNavContainer.addEventListener('mouseleave', () => {
+            const dropdown = document.getElementById('cartDropdown');
+            if (dropdown) {
+                dropdown.style.display = '';
+                dropdown.style.flexDirection = '';
+                useCartStore.getState().setIsOpen(false);
+            }
+        });
+    }
+
+    // 點擊刪除彈窗遮罩層關閉
+    const cartDeleteModal = document.getElementById('cartDeleteModal');
+    if (cartDeleteModal) {
+        cartDeleteModal.addEventListener('click', (e) => {
+            if (e.target === cartDeleteModal) Cart.closeDeleteModal();
+        });
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const modal = document.getElementById('cartDeleteModal');
+            if (modal && modal.style.display === 'flex') Cart.closeDeleteModal();
+            Auth.closeRegisterModal();
+            Auth.closeLoginModal();
+            Auth.closeLogoutModal();
+        }
+    });
+
+    // 點擊遮罩層關閉登出彈窗
+    document.addEventListener('click', (e) => {
+        const logoutModal = document.getElementById('logoutModal');
+        if (logoutModal && e.target === logoutModal) {
+            Auth.closeLogoutModal();
+        }
+    });
+
+    // 僅在用戶已登入時獲取通知
     if (typeof window.isLoggedIn !== 'undefined' && window.isLoggedIn) {
         NotificationSys.fetchUnreadCounts();
     }

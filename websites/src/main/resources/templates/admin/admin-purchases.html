@@ -1926,40 +1926,50 @@
         }
 
         async function openEditPurchaseModal(purchaseId) {
-            const order = window.currentPurchaseOrders.find(o => o.purchaseId === purchaseId);
-            if (!order) return;
+            try {
+                const order = window.currentPurchaseOrders.find(o => o.purchaseId === purchaseId);
+                if (!order) return;
 
-            document.getElementById('editPurchaseId').value = order.purchaseId;
-            document.getElementById('purchaseModalTitle').innerHTML = '<i class="fas fa-edit" style="color: var(--gold);"></i> 編輯採購訂單';
-            document.getElementById('savePurchaseBtn').innerHTML = '<i class="fas fa-save"></i> 保存修改';
-            document.getElementById('statusSelectGroup').style.display = 'block';
-            document.getElementById('orderStatus').value = order.status || 'PENDING';
+                document.getElementById('editPurchaseId').value = order.purchaseId;
+                document.getElementById('purchaseModalTitle').innerHTML = '<i class="fas fa-edit" style="color: var(--gold);"></i> 編輯採購訂單';
+                document.getElementById('savePurchaseBtn').innerHTML = '<i class="fas fa-save"></i> 保存修改';
+                document.getElementById('statusSelectGroup').style.display = 'block';
+                document.getElementById('orderStatus').value = order.status || 'PENDING';
 
-            document.getElementById('brandSelect').value = order.brand || '';
-            await loadProductsByBrand();
-            if (order.productId) {
-                document.getElementById('productSelect').value = String(order.productId);
+                document.getElementById('brandSelect').value = order.brand || '';
+                await loadProductsByBrand();
+                if (order.productId) {
+                    document.getElementById('productSelect').value = String(order.productId);
+                }
+
+                document.getElementById('quantity').value = order.quantity;
+                document.getElementById('totalCost').value = order.totalCost;
+                document.getElementById('supplier').value = order.supplier || '';
+                document.getElementById('warehouseType').value = order.warehouseType || 'ONLINE';
+
+                if (order.purchaseDate) {
+                    const dateStr = order.purchaseDate instanceof Date
+                        ? order.purchaseDate.toISOString().split('T')[0]
+                        : String(order.purchaseDate).split('T')[0];
+                    document.getElementById('purchaseDate').value = dateStr;
+                }
+                document.getElementById('remark').value = order.remark || '';
+
+                // ✅【核心修復】：把 await loadStores() 換成本頁面已定義的函數
+                toggleStoreSelect();
+                if (order.warehouseType === 'OFFLINE' && order.storeId) {
+                    await loadStoresAndSelectDefault(order.storeId); // 加載門店列表並自動選中
+                }
+
+                document.getElementById('addPurchaseModal').style.display = 'flex';
+                document.body.style.overflow = 'hidden';
+            } catch (err) {
+                // ✅ 加上兜底，以後再出錯會直接提示，而不是「無反應」
+                console.error('打開編輯彈窗失敗:', err);
+                if (typeof showNotification === 'function') {
+                    showNotification('❌ 打開編輯彈窗失敗：' + err.message, true);
+                }
             }
-
-            document.getElementById('quantity').value = order.quantity;
-            document.getElementById('totalCost').value = order.totalCost;
-            document.getElementById('supplier').value = order.supplier || '';
-            document.getElementById('warehouseType').value = order.warehouseType || 'ONLINE';
-
-            if (order.purchaseDate) {
-                const dateStr = order.purchaseDate instanceof Date ? order.purchaseDate.toISOString().split('T')[0] : String(order.purchaseDate).split('T')[0];
-                document.getElementById('purchaseDate').value = dateStr;
-            }
-            document.getElementById('remark').value = order.remark || '';
-
-            toggleStoreSelect();
-            await loadStores();
-            if (order.warehouseType === 'OFFLINE' && order.storeId) {
-                document.getElementById('storeId').value = String(order.storeId);
-            }
-
-            document.getElementById('addPurchaseModal').style.display = 'flex';
-            document.body.style.overflow = 'hidden';
         }
 
         function closePurchaseModal() {

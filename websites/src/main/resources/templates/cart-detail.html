@@ -184,7 +184,7 @@
             font-size: 1.5rem;
             font-weight: 700;
             margin-bottom: 1.5rem;
-            /* 【新增】與下方選擇器拉開距離 */
+            /* 與下方選擇器拉開距離 */
         }
 
         .cart-total span {
@@ -198,7 +198,7 @@
             flex-direction: column;
             gap: 8px;
             margin-bottom: 1.5rem;
-            /* 【新增】與下方按鈕拉開距離 */
+            /* 與下方按鈕拉開距離 */
             padding: 12px;
             background: #f8f9fa;
             border-radius: 8px;
@@ -794,7 +794,7 @@
             <!-- 總結區域 -->
             <!-- 在 cart-detail.html 中找到 .cart-summary，替換為以下內容 -->
             <div th:if="${cartItems != null and !cartItems.isEmpty()}" class="cart-summary">
-                <!-- 【新增】已選擇數量顯示 - 放在這裡更合理 -->
+                <!-- 已選擇數量顯示 - 放在這裡更合理 -->
                 <div class="selected-count-display"
                     style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px dashed #eee;">
                     <span style="color: var(--gray); font-size: 0.95rem;">
@@ -855,13 +855,13 @@
 
             <!-- ==================== 智能分頁導航 (修復版) ==================== -->
             <!--
-        注意：因為購物車頁面不需要額外參數，
-        我們直接使用 smartPagination (JS模式) 並配合頁面已有的 changePage 函數，
-        或者使用 pagination 但傳入一個安全的佔位符。
+    注意：因為購物車頁面不需要額外參數，
+    我們直接使用 smartPagination (JS模式) 並配合頁面已有的 changePage 函數，
+    或者使用 pagination 但傳入一個安全的佔位符。
 
-        這裡推薦使用 JS 模式 (smartPagination)，因為它完全不依賴 extraParams，
-        且你的 cart-detail.html 已經有完整的後端分頁數據。
-    -->
+    這裡推薦使用 JS 模式 (smartPagination)，因為它完全不依賴 extraParams，
+    且你的 cart-detail.html 已經有完整的後端分頁數據。
+-->
             <div th:if="${totalElements > 0}" th:replace="~{fragments/pagination :: smartPagination(
          currentPage=${currentPage},
          totalPages=${totalPages},
@@ -893,7 +893,7 @@
     </div>
 
     <!-- ========================================== -->
-    <!--   已選商品詳情模態框                         -->
+    <!--   已選商品詳情模態框 (改為動態加載版)         -->
     <!-- ========================================== -->
     <div id="selectedItemsModal" class="custom-modal-overlay" style="display: none; z-index: 10001;">
         <div class="custom-modal-box" style="max-width: 800px; max-height: 85vh; overflow-y: auto; padding: 0;">
@@ -903,101 +903,29 @@
                 style="padding: 1.5rem; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; background: white; position: sticky; top: 0; z-index: 10;">
                 <h3 style="margin: 0; color: var(--primary); font-size: 1.2rem;">
                     <i class="fas fa-check-circle" style="color: var(--gold); margin-right: 0.5rem;"></i>
-                    已選商品清單 (<span th:text="${selectedCount}">0</span>)
+                    已選商品清單 (<span id="modalSelectedCount">0</span>)
                 </h3>
                 <button onclick="closeSelectedItemsModal()"
                     style="background: none; border: none; font-size: 1.5rem; cursor: pointer; color: var(--gray);">&times;</button>
             </div>
 
-            <!-- 模態框內容區 -->
-            <div style="padding: 1.5rem; background: #f8f9fa;">
-
-                <!-- 如果沒有選中任何商品 (理論上按鈕會隱藏，但做個兜底) -->
-                <div th:if="${selectedCount == 0}" style="text-align: center; padding: 2rem; color: var(--gray);">
-                    <i class="fas fa-shopping-basket" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.3;"></i>
-                    <p>暫無已選商品</p>
-                </div>
-
-                <!-- 遍歷分組顯示已選商品 -->
-                <div th:if="${selectedCount > 0}">
-                    <div th:each="entry : ${groupedCartItems}">
-                        <!--
-                       注意：這裡移除了 th:with hasSelected 的 Lambda 判斷。
-                       這意味著即使該日期下沒有選中商品，日期標題也會顯示。
-                       如果你非常介意這一點，需要在 Controller 中預先過濾 groupedCartItems。
-                    -->
-
-                        <!-- 臨時變量：檢查當前分組是否有選中項 (不使用 Lambda，使用 Thymeleaf 內置函數較難實現動態過濾，故建議直接渲染) -->
-                        <!-- 為了避免顯示空標題，我們可以加一個簡單的計數檢查，但這需要遍歷。
-                         鑒於 Lambda 限制，我們假設用戶選中商品後，相關分組會顯示。
-                    -->
-
-                        <!-- 我們只在內部有內容時才顯示整個區塊？不，Thymeleaf 很難做到這點而不使用 Lambda。
-                         折衷方案：始終顯示分組，但內部只顯示選中的。如果內部為空，用戶只會看到一個空日期標題。
-                         為了體驗更好，建議在 Controller 中過濾。
-                    -->
-
-                        <!-- 【快速修復】：直接顯示分組，內部循環加判斷 -->
-                        <div class="cart-date-header"
-                            style="margin-top: 1rem; background: white; border: 1px solid #eee;">
-                            <i class="fas fa-calendar-alt"></i>
-                            <span th:text="${entry.key}">日期</span>
-                        </div>
-
-                        <!-- 該日期下的已選商品列表 -->
-                        <div th:each="item : ${entry.value}" th:if="${item.selected != null and item.selected == true}"
-                            class="cart-item" th:data-cart-id="${item.cartId}"
-                            th:data-product-id="${item.product.productId}" th:data-price="${item.price}"
-                            style="background: white; margin-bottom: 0.5rem; border: 1px solid #eee; box-shadow: 0 2px 5px rgba(0,0,0,0.02);">
-
-                            <!-- ... 內部內容保持不变 ... -->
-                            <div class="item-checkbox">
-                                <input type="checkbox" class="cart-item-checkbox" disabled checked>
-                                <label class="checkbox-label"
-                                    style="cursor: default; background: var(--gold); border-color: var(--gold); color: white;">✓</label>
-                            </div>
-
-                            <!-- 圖片與信息 -->
-                            <div class="item-image">
-                                <img th:src="@{/images/products/{img}(img=${item.product.image})}" alt="...">
-                            </div>
-                            <div class="item-info">
-                                <div class="item-name" th:text="${item.product.description}">名稱</div>
-                                <div class="item-price">HK$ <span
-                                        th:text="${#numbers.formatDecimal(item.price, 1, 'COMMA', 0, 'POINT')}">0</span>
-                                </div>
-
-                                <div class="item-source" th:if="${item.isOffline}"
-                                    style="font-size: 0.8rem; color: var(--gold); margin-top: 0.3rem;">
-                                    <i class="fas fa-store"></i>
-                                    <span th:text="'來自 ' + ${item.store?.name ?: '未知門店'}">來自 中環旗艦店</span>
-                                </div>
-
-                                <div class="item-quantity" style="pointer-events: none; opacity: 0.7;">
-                                    <button class="qty-btn"><i class="fas fa-minus"></i></button>
-                                    <span class="qty-value" th:text="${item.quantity}">1</span>
-                                    <button class="qty-btn"><i class="fas fa-plus"></i></button>
-                                </div>
-                            </div>
-
-                            <div class="item-actions" style="flex-direction: row; align-items: center; gap: 1rem;">
-                                <div class="item-subtotal">
-                                    HK$ <span
-                                        th:text="${#numbers.formatDecimal(item.price * item.quantity, 1, 'COMMA', 0, 'POINT')}">0</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+            <!-- 模態框內容區：初始為空，由 JS 填充 -->
+            <div id="selected-items-list" style="padding: 1.5rem; background: #f8f9fa; min-height: 200px;">
+                <!-- 加載中狀態 -->
+                <div style="text-align: center; padding: 3rem; color: var(--gray);">
+                    <i class="fas fa-spinner fa-spin" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+                    <p>正在加載已選商品...</p>
                 </div>
             </div>
 
-            <!-- 底部操作欄 (可選) -->
+            <!-- 底部操作欄 -->
             <div style="padding: 1rem 1.5rem; border-top: 1px solid #eee; text-align: right; background: white;">
                 <button onclick="closeSelectedItemsModal()" class="btn-continue"
                     style="padding: 0.6rem 1.5rem; font-size: 0.9rem;">關閉</button>
             </div>
         </div>
     </div>
+
     <footer class="footer">
         <p>&copy; <span th:text="${#temporals.format(#temporals.createNow(), 'yyyy')}">2026</span> ChronoTeam. All
             Rights Reserved.</p>
@@ -1020,7 +948,7 @@
         }
 
         // ==========================================
-        // 2. 【核心新增】從後端獲取真實的全局統計數據並更新 UI
+        // 2. 從後端獲取真實的全局統計數據並更新 UI
         // 解決跨頁操作後數據不一致的根本方案
         // ==========================================
         async function refreshCartSummary() {
@@ -1036,7 +964,7 @@
                     }
 
                     // 2. 更新已選數量顯示
-                    const countEl = document.getElementById('selectedCount');
+                    const countEl = document.getElementById('selectedCountFooter');
                     if (countEl && data.selectedCount !== undefined) {
                         countEl.textContent = data.selectedCount;
                     }
@@ -1234,7 +1162,7 @@
             selectAllCheckbox.checked = targetState;
 
             // 3. 立即更新當前頁的統計數字（可選，提升體驗）
-            const countEl = document.getElementById('selectedCount');
+            const countEl = document.getElementById('selectedCountFooter');
             if (countEl) {
                 // 這裡只是當前頁的視覺反饋，準確數字等 refreshCartSummary 回來再修正
                 // 為了避免閃爍，我們可以暫時不動它，或者簡單計算一下
@@ -1426,13 +1354,350 @@
             }
         }
 
-        // 打開已選商品詳情模態框
-        function openSelectedItemsModal() {
+        // ==========================================
+        // 【核心修復】動態加載已選商品模態框 + 事件綁定
+        // ==========================================
+        async function openSelectedItemsModal() {
             const modal = document.getElementById('selectedItemsModal');
-            if (modal) {
-                modal.style.display = 'flex'; // 使用 flex 以實現居中
-                document.body.style.overflow = 'hidden'; // 禁止背景滾動
+            const listContainer = document.getElementById('selected-items-list'); // 確保這個 ID 與 HTML 中的容器一致
+            const countSpan = document.getElementById('modalSelectedCount');
+
+            if (!modal || !listContainer) return;
+
+            // 1. 顯示模態框並設置加載狀態
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            listContainer.innerHTML = `
+        <div style="text-align: center; padding: 3rem; color: var(--gray);">
+            <i class="fas fa-spinner fa-spin" style="font-size: 2rem; margin-bottom: 1rem;"></i>
+            <p>正在加載已選商品...</p>
+        </div>
+    `;
+
+            try {
+                // 2. 調用新 API 獲取最新數據
+                const res = await fetch('/cart/api/selected-items');
+                const data = await res.json();
+
+                if (data.success) {
+                    // 更新標題數量
+                    countSpan.textContent = data.count;
+
+                    // 3. 如果沒有選中商品
+                    if (data.count === 0) {
+                        listContainer.innerHTML = `
+                    <div style="text-align: center; padding: 2rem; color: var(--gray);">
+                        <i class="fas fa-shopping-basket" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.3;"></i>
+                        <p>暫無已選商品</p>
+                    </div>
+                `;
+                        return;
+                    }
+
+                    // 4. 按日期分組
+                    const groupedItems = groupCartItemsByDate(data.items);
+
+                    // 5. 動態生成 HTML
+                    let html = '';
+                    for (const [dateKey, items] of Object.entries(groupedItems)) {
+                        html += `
+                    <div class="cart-date-header" style="margin-top: 1rem; background: white; border: 1px solid #eee;">
+                        <i class="fas fa-calendar-alt"></i>
+                        <span>${dateKey}</span>
+                    </div>
+                `;
+
+                        items.forEach(item => {
+                            const subtotal = (item.price * item.quantity).toLocaleString('zh-HK', {minimumFractionDigits: 0, maximumFractionDigits: 0});
+                            const price = item.price.toLocaleString('zh-HK', {minimumFractionDigits: 0, maximumFractionDigits: 0});
+                            const storeHtml = item.isOffline ?
+                                `<div class="item-source" style="font-size: 0.8rem; color: var(--gold); margin-top: 0.3rem;">
+                            <i class="fas fa-store"></i> 來自 ${item.storeName || '未知門店'}
+                         </div>` : '';
+
+                            // 【關鍵修改】使用 modal-cart-item 類名，並強制覆蓋 opacity 和 filter
+                            html += `
+    <div class="cart-item modal-cart-item"
+         style="background: white; margin-bottom: 0.5rem; border: 1px solid #eee; box-shadow: 0 2px 5px rgba(0,0,0,0.02); display: flex; align-items: center; padding: 1.5rem; opacity: 1 !important; filter: none !important;">
+
+        <div class="item-checkbox" style="margin-right: 1.5rem;">
+            <input type="checkbox"
+                   class="cart-item-checkbox modal-item-checkbox"
+                   data-cart-id="${item.cartId}"
+                   checked>
+        </div>
+
+        <div class="item-image" style="width: 120px; height: 120px; border-radius: 8px; overflow: hidden; margin-right: 1.5rem; flex-shrink: 0;">
+            <!-- 【關鍵修改】圖片強制去除灰色濾鏡 -->
+            <img src="/images/products/${item.product.image}"
+                 alt="${item.product.description}"
+                 onerror="this.src='/images/placeholder.png'"
+                 style="width: 100%; height: 100%; object-fit: cover; filter: none !important; opacity: 1 !important;">
+        </div>
+
+        <div class="item-info" style="flex: 1; opacity: 1 !important;">
+            <!-- 【關鍵修改】文字顏色強制指定，防止繼承灰色 -->
+            <div class="item-name" style="font-size: 1.2rem; font-weight: 600; color: var(--primary) !important; margin-bottom: 0.5rem;">${item.product.description}</div>
+            <div class="item-price" style="color: var(--accent) !important; font-size: 1.3rem; font-weight: 700; margin-bottom: 0.5rem;">HK$ ${price}</div>
+            ${storeHtml}
+<div class="item-quantity" style="display: flex; align-items: center; gap: 1rem; margin-top: 0.5rem;">
+    <!-- 減號按鈕：啟用並綁定事件 -->
+    <button class="qty-btn modal-qty-btn"
+            onclick="handleModalQuantityChange('${item.cartId}', -1)"
+            ${item.quantity <= 1 ? 'disabled' : ''}>
+        <i class="fas fa-minus"></i>
+    </button>
+
+    <span class="qty-value modal-qty-val" data-cart-id="${item.cartId}">${item.quantity}</span>
+
+    <!-- 加號按鈕：啟用並綁定事件 -->
+    <button class="qty-btn modal-qty-btn"
+            onclick="handleModalQuantityChange('${item.cartId}', 1)">
+        <i class="fas fa-plus"></i>
+    </button>
+</div>
+        </div>
+
+        <div class="item-actions" style="flex-direction: row; align-items: center; gap: 1rem; flex-shrink: 0; opacity: 1 !important;">
+            <div class="item-subtotal" style="font-size: 1.2rem; font-weight: 700; color: var(--primary) !important;">HK$ ${subtotal}</div>
+        </div>
+    </div>
+`;
+                        });
+                    }
+
+                    listContainer.innerHTML = html;
+
+                    // ==========================================
+                    // 綁定事件委託
+                    // ==========================================
+                    bindModalCheckboxEvents(listContainer);
+
+                } else {
+                    listContainer.innerHTML = `<div style="text-align:center; padding:2rem; color:#dc3545;">加載失敗: ${data.message || '未知錯誤'}</div>`;
+                }
+            } catch (error) {
+                console.error('加載已選商品失敗:', error);
+                listContainer.innerHTML = `<div style="text-align:center; padding:2rem; color:#dc3545;">網絡錯誤，請稍後重試</div>`;
             }
+        }
+
+        /**
+         * 為模態框內的 Checkbox 綁定點擊事件
+         * 使用事件委託，確保動態生成的元素也能響應
+         */
+        function bindModalCheckboxEvents(container) {
+            // 移除舊的監聽器（防止重複綁定）
+            container.removeEventListener('change', handleModalCheckboxChange);
+            // 添加新的監聽器
+            container.addEventListener('change', handleModalCheckboxChange);
+        }
+
+        /**
+         * 【修復版】處理模態框內 Checkbox 變更邏輯 + 同步主頁面狀態
+         */
+        async function handleModalCheckboxChange(e) {
+            // 確保點擊的是我們目標 checkbox
+            if (!e.target.classList.contains('modal-item-checkbox')) return;
+
+            const cartId = e.target.getAttribute('data-cart-id');
+            const isChecked = e.target.checked; // 當前點擊後的狀態 (如果是取消勾選，這裡是 false)
+
+            // 視覺反饋：立即變灰，防止重複點擊
+            e.target.disabled = true;
+            e.target.style.opacity = '0.5';
+
+            try {
+                // 調用 API 切換選中狀態
+                const response = await fetch(`/cart/api/toggle-selection/${cartId}?isSelected=${isChecked}`, {
+                    method: 'PUT'
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+
+                    // ==========================================
+                    // 【核心修復】：同步更新主頁面的 DOM 狀態
+                    // ==========================================
+                    // 1. 在主頁面查找對應的 checkbox (利用 data-cart-id 屬性)
+                    const mainPageCheckbox = document.querySelector(`.cart-items-list .cart-item-checkbox[data-cart-id="${cartId}"]`);
+
+                    if (mainPageCheckbox) {
+                        // 2. 更新 checkbox 的 checked 狀態
+                        mainPageCheckbox.checked = isChecked;
+
+                        // 3. 獲取該 checkbox 所在的整行商品卡片
+                        const mainCartItem = mainPageCheckbox.closest('.cart-item');
+
+                        // 4. 根據狀態更新卡片的視覺效果 (灰色/彩色)
+                        if (!isChecked) {
+                            // 如果取消了勾選，添加 not-selected 類名 (變灰)
+                            mainCartItem.classList.add('not-selected');
+
+                            // 從全局選中集合中移除該 ID
+                            if (typeof Cart !== 'undefined' && Cart.selectedItems) {
+                                Cart.selectedItems.delete(cartId);
+                            }
+                        } else {
+                            // 如果重新勾選了，移除 not-selected 類名 (恢復彩色)
+                            mainCartItem.classList.remove('not-selected');
+
+                            // 添加到全局選中集合
+                            if (typeof Cart !== 'undefined' && Cart.selectedItems) {
+                                Cart.selectedItems.add(cartId);
+                            }
+                        }
+                    }
+
+                    // 5. 刷新頂部的統計數據和全選框狀態
+                    await refreshCartSummary();
+
+                    // 6. 刷新導航欄購物車下拉菜單 (如果有)
+                    if (typeof Cart.loadItems === 'function') Cart.loadItems();
+
+                    // 7. 重新加載模態框內容以同步總數和列表
+                    await openSelectedItemsModal();
+
+                } else {
+                    // 失敗則恢復狀態
+                    e.target.disabled = false;
+                    e.target.style.opacity = '1';
+                    e.target.checked = !isChecked; // 回滾 UI
+                    showNotification(result.message || '操作失敗', true);
+                }
+            } catch (error) {
+                console.error('切換選中狀態失敗:', error);
+                e.target.disabled = false;
+                e.target.style.opacity = '1';
+                e.target.checked = !isChecked;
+                showNotification('網絡錯誤，請稍後重試', true);
+            }
+        }
+
+        /**
+         * 處理模態框內的數量變更
+         * @param {string} cartId - 購物車記錄ID
+         * @param {number} change - 變化量 (+1 或 -1)
+         */
+        async function handleModalQuantityChange(cartId, change) {
+            // 1. 獲取模態框內的當前數量顯示元素
+            const modalQtyEl = document.querySelector(`.modal-qty-val[data-cart-id="${cartId}"]`);
+            if (!modalQtyEl) return;
+
+            let currentQty = parseInt(modalQtyEl.textContent);
+            let newQty = currentQty + change;
+
+            // 2. 基礎校驗：不能小於 1
+            if (newQty < 1) {
+                showNotification('❌ 數量不能少於 1', true);
+                return;
+            }
+
+            // 3. 【樂觀更新】先更新模態框 UI，提升響應速度
+            modalQtyEl.textContent = newQty;
+
+            // 禁用按鈕防止連點
+            const btns = document.querySelectorAll(`.modal-qty-btn[onclick*="'${cartId}'"]`);
+            btns.forEach(btn => btn.disabled = true);
+
+            try {
+                // 4. 調用後端 API 更新真實庫存
+                const response = await fetch(`/cart/api/update/${cartId}?quantity=${newQty}`, {method: 'PUT'});
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    showNotification('✅ 數量更新成功');
+
+                    // ==========================================
+                    // 5. 【核心修復】刷新全局統計數據與導航欄
+                    // ==========================================
+                    await refreshCartSummary();
+                    if (typeof Cart.loadItems === 'function') Cart.loadItems();
+
+                    // 6. 【關鍵步驟】重新加載模態框以同步小計金額、總價和列表狀態
+                    // 因為模態框是動態生成的，重新渲染是最安全且不易出錯的方式
+                    await openSelectedItemsModal();
+
+                    // ==========================================
+                    // 7. 同步更新主頁面 (Main Page) 的 DOM
+                    // ==========================================
+                    const mainCartItem = document.querySelector(`.cart-items-list .cart-item[data-cart-id="${cartId}"]`);
+                    if (mainCartItem) {
+                        // A. 更新主頁面的數量顯示
+                        const mainQtyEl = mainCartItem.querySelector('.qty-value');
+                        if (mainQtyEl) mainQtyEl.textContent = newQty;
+
+                        // B. 更新主頁面的加減按鈕禁用狀態
+                        const minusBtn = mainCartItem.querySelector('.qty-btn:first-child');
+                        const plusBtn = mainCartItem.querySelector('.qty-btn:last-child');
+                        if (minusBtn) minusBtn.disabled = (newQty <= 1);
+
+                        // C. 更新主頁面的小計金額
+                        const price = parseFloat(mainCartItem.dataset.price);
+                        const mainSubtotalSpan = mainCartItem.querySelector('.item-subtotal span');
+                        if (mainSubtotalSpan && price) {
+                            mainSubtotalSpan.textContent = (price * newQty).toLocaleString('zh-HK', {minimumFractionDigits: 0});
+                        }
+                    }
+
+                } else {
+                    // API 失敗，回滾模態框 UI
+                    modalQtyEl.textContent = currentQty;
+                    showNotification('❌ ' + (result.message || '更新失敗'), true);
+                }
+            } catch (error) {
+                console.error('模態框數量更新錯誤:', error);
+                // 網絡錯誤回滾
+                modalQtyEl.textContent = currentQty;
+                showNotification('❌ 網絡錯誤，請稍後重試', true);
+            } finally {
+                // 恢復按鈕狀態 (如果模態框還在的話)
+                const currentModalQtyEl = document.querySelector(`.modal-qty-val[data-cart-id="${cartId}"]`);
+                if (currentModalQtyEl) {
+                    const btns = document.querySelectorAll(`.modal-qty-btn[onclick*="'${cartId}'"]`);
+                    btns.forEach(btn => btn.disabled = false);
+                }
+            }
+        }
+
+        /**
+         * 輔助函數：將商品列表按日期分組
+         * 邏輯與 CartController.viewCartPage 中的 dateClassifier 完全一致
+         */
+        function groupCartItemsByDate(items) {
+            const grouped = {};
+            const today = new Date();
+
+            items.forEach(item => {
+                const createDate = new Date(item.createdAt);
+                let key;
+
+                if (createDate.getFullYear() === today.getFullYear() &&
+                    createDate.getMonth() === today.getMonth()) {
+                    // 本月：yyyy-MM-dd
+                    key = createDate.toISOString().split('T')[0];
+                } else if (createDate.getFullYear() === today.getFullYear()) {
+                    // 本年其他月份：yyyy-MM
+                    key = `${createDate.getFullYear()}-${String(createDate.getMonth() + 1).padStart(2, '0')}`;
+                } else {
+                    // 往年：yyyy
+                    key = String(createDate.getFullYear());
+                }
+
+                if (!grouped[key]) {
+                    grouped[key] = [];
+                }
+                grouped[key].push(item);
+            });
+
+            // 按日期倒序排列 (與 TreeMap.reverseOrder() 效果一致)
+            return Object.keys(grouped)
+                .sort((a, b) => b.localeCompare(a))
+                .reduce((obj, key) => {
+                    obj[key] = grouped[key];
+                    return obj;
+                }, {});
         }
 
         // 關閉已選商品詳情模態框

@@ -20,6 +20,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -560,5 +561,76 @@ public class CartController {
         }
 
         return ResponseEntity.ok(Result.ok("已清理不符合配送方式的商品 (" + deselectedCount + " 項取消選中)"));
+    }
+
+    /**
+     * 【新增】獲取當前用戶所有已選中的購物車商品 (不分頁)
+     * 用於「已選商品詳情」模態框的動態加載
+     */
+    @Operation(summary = "獲取已選商品列表", description = "返回當前用戶購物車中所有 selected=true 的商品，無分頁限制")
+    @GetMapping("/api/selected-items")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> getSelectedCartItems(Authentication authentication) {
+        Map<String, Object> response = new HashMap<>();
+
+        if (!isAuthenticated(authentication)) {
+            response.put("success", false);
+            response.put("message", "未登入");
+            return ResponseEntity.status(401).body(response);
+        }
+
+        String username = authentication.getName();
+
+        // 核心：只查詢 selected = true 的商品，且不進行分頁截斷
+        List<Cart> selectedItems = cartRepository.findByUser_UsernameAndSelectedTrue(username);
+
+        // 按創建時間倒序排列 (與購物車主列表保持一致)
+        selectedItems.sort(Comparator.comparing(Cart::getCreatedAt).reversed());
+
+        // 構建清洗後的數據列表
+        List<Map<String, Object>> cleanItems = new ArrayList<>();
+        for (Cart item : selectedItems) {
+            Map<String, Object> map = new HashMap<>();
+            map.put("cartId", item.getCartId());
+            map.put("quantity", item.getQuantity());
+            map.put("price", item.getPrice());
+            map.put("subtotal", item.getPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
+
+            // 商品基本信息
+            if (item.getProduct() != null) {
+                Map<String, Object> prodMap = new HashMap<>();
+                prodMap.put("productId", item.getProduct().getProductId());
+                prodMap.put("description", item.getProduct().getDescription());
+                prodMap.put("image", item.getProduct().getImage());
+                map.put("product", prodMap);
+            }
+
+            // 線下門店信息
+            if (Boolean.TRUE.equals(item.getIsOffline()) && item.getStore() != null) {
+                map.put("isOffline", true);
+                map.put("storeName", item.getStore().getName());
+            } else {
+                map.put("isOffline", false);
+                map.put("storeName", null);
+            }
+
+            // 添加創建時間用於前端分組 (格式: yyyy-MM-dd)
+            map.put("createdAt", item.getCreatedAt());
+
+            cleanItems.add(map);
+        }
+
+        // 計算總金額和總數量
+        long count = selectedItems.size();
+        double totalAmount = selectedItems.stream()
+                .mapToDouble(item -> item.getPrice().doubleValue() * item.getQuantity())
+                .sum();
+
+        response.put("success", true);
+        response.put("count", count);
+        response.put("totalAmount", totalAmount);
+        response.put("items", cleanItems);
+
+        return ResponseEntity.ok(response);
     }
 }

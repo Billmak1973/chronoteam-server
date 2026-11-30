@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -227,4 +228,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     @Query("SELECT u FROM User u WHERE u.phone LIKE CONCAT('%', :kw, '%') ORDER BY u.username ASC")
     List<User> searchByPhoneLike(@Param("kw") String kw, Pageable pageable);
+
+    /**
+     * 統計指定時間範圍內、指定角色的新增用戶數
+     * 使用 >= start AND < end 半閉區間，避免跨日邊界重複計算
+     */
+    @Query("SELECT COUNT(u) FROM User u WHERE u.role = :role " +
+            "AND u.createdAt >= :start AND u.createdAt < :end")
+    long countNewUsersByRoleAndPeriod(@Param("role") User.Role role,
+                                      @Param("start") LocalDateTime start,
+                                      @Param("end") LocalDateTime end);
 }
