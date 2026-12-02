@@ -36,16 +36,9 @@ public class DailyBusinessReportService {
         }
     }
 
-    /**
-     * 更新每日業務報告（線上支付成功 或 線下取貨完成後調用）
-     * 【核心修正】：DailyBusinessReport 現在只記錄「全平台總覽」和「純線上業績」。
-     *              線下門店業績請參見 StoreDailyReport。
-     */
     @Transactional
     public void updateDailyReport(Order order) {
         LocalDate today = LocalDate.now();
-
-        // 查找或創建今日的報告
         DailyBusinessReport report = dailyBusinessReportRepository.findByReportDate(today)
                 .orElseGet(() -> {
                     DailyBusinessReport newReport = new DailyBusinessReport();
@@ -56,19 +49,25 @@ public class DailyBusinessReportService {
         BigDecimal orderAmount = order.getTotalAmount();
         Integer totalItemsSold = calculateTotalItemsSold(order);
 
-        // 1. 更新【全平台總計】數據 (無論線上還是線下訂單，都計入總賬)
+        // 1. 更新【全平台总计】数据 (无论线上线下都要加)
         report.setTotalOrders(report.getTotalOrders() + 1);
         report.setTotalItemsSold(report.getTotalItemsSold() + totalItemsSold);
 
-        // 2. 【核心分流】：只有「純線上訂單」才累加到 online_gmv / online_orders
-        //    線下訂單 (OFFLINE) 不再影響 DailyBusinessReport 的 online 字段，也不再有 offline 字段可寫。
+        // 【新增】累加全平台总 GMV
+        report.setTotalGmv(report.getTotalGmv().add(orderAmount));
+
+        // 2. 区分线上/线下业绩
         if ("ONLINE".equals(order.getOrderSource())) {
             report.setOnlineGmv(report.getOnlineGmv().add(orderAmount));
             report.setOnlineOrders(report.getOnlineOrders() + 1);
-        }
-        // 注意：如果是 "OFFLINE" 來源的訂單，這裡什麼都不做，因為線下數據已由 StoreDailyReport 處理。
 
-        // 保存報告
+            // 累加线上售出件数
+            report.setOnlineItemsSold(report.getOnlineItemsSold() + totalItemsSold);
+        }
+        // 注意：如果是线下订单调用此方法（虽然目前逻辑是线下走另一个方法），
+        // 这里也可以加 else 分支处理 offlineItemsSold，但为了保持你原有的架构，
+        // 线下逻辑主要在 OrderService 的 updateStoreDailyReportForPickup 中处理。
+
         dailyBusinessReportRepository.save(report);
     }
 

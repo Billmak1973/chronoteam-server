@@ -377,13 +377,13 @@ public class AdminOrderController {
             @ApiResponse(responseCode = "403", description = "無權訪問，僅限管理員"),
             @ApiResponse(responseCode = "404", description = "訂單不存在")
     })
-    public ResponseEntity<?> getOrderDetailsForAdmin(
+    public ResponseEntity<?> getOrderDetails(
             @Parameter(description = "訂單編號 (Order No)", example = "ORD-123456789")
             @PathVariable String orderNo) {
 
-        if (!SecurityUtils.isAdmin()) {
-            return ResponseEntity.status(403).body(Result.error("無權訪問，僅限管理員"));
-        }
+//        if (!SecurityUtils.isAdmin()) {
+//            return ResponseEntity.status(403).body(Result.error("無權訪問，僅限管理員"));
+//        }
         try {
             orderRepository.findByOrderNo(orderNo)
                     .orElseThrow(() -> new RuntimeException("訂單不存在"));

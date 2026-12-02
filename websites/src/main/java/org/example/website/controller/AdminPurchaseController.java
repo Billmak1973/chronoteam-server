@@ -63,12 +63,7 @@ public class AdminPurchaseController {
         this.staffRepository = staffRepository;
     }
 
-    // ==========================================
     // 1. 頁面視圖渲染 (僅返回 HTML 骨架，數據由前端 AJAX 獲取)
-    // ==========================================
-    // ==========================================
-    // 1. 頁面視圖渲染 (僅返回 HTML 骨架，數據由前端 AJAX 獲取)
-    // ==========================================
     @Hidden
     @GetMapping("/purchases")
     public String managePurchasesPage(Model model, Authentication authentication) {
@@ -186,9 +181,7 @@ public class AdminPurchaseController {
         return ResponseEntity.ok(response);
     }
 
-    // ==========================================
     // 3. API: 獲取庫存調整日誌分頁列表 (【核心修復版】)
-    // ==========================================
     @Operation(summary = "獲取庫存調整日誌分頁列表", description = "支持分頁及多條件篩選查詢，特別支持 'TRANSFER' 同時查詢出庫與入庫。")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "獲取成功", content = @Content(schema = @Schema(implementation = Map.class))),
@@ -272,9 +265,7 @@ public class AdminPurchaseController {
         return ResponseEntity.ok(response);
     }
 
-    // ==========================================
     // 4. API: 新增採購訂單 (從 PurchaseOrderController 合併而來)
-    // ==========================================
     @Operation(
             summary = "新增采购订单",
             description = "管理员创建新的采购订单，包括商品、数量、成本等信息"
@@ -308,9 +299,7 @@ public class AdminPurchaseController {
         }
     }
 
-    // ==========================================
     // 5. API: 編輯採購訂單 (PUT)
-    // ==========================================
     @Operation(summary = "編輯採購訂單", description = "管理員修改現有的採購訂單信息")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "修改成功", content = @Content(schema = @Schema(implementation = Result.class))),
@@ -339,9 +328,8 @@ public class AdminPurchaseController {
         }
     }
 
-    // ==========================================
+
     // 請求 DTO (內部類)
-    // ==========================================
     @Data
     public static class PurchaseOrderRequest {
         @Parameter(description = "商品ID", example = "101", required = true)
@@ -400,9 +388,7 @@ public class AdminPurchaseController {
         }
     }
 
-    // ==========================================
     // 4. API: 獲取篩選選項 (已修復：路徑、操作員列表、門店數據結構)
-    // ==========================================
     @Operation(summary = "獲取採購訂單篩選選項")
     @GetMapping("/api/admin/purchases/filter-options")
     public ResponseEntity<Result> getPurchaseFilterOptions() {
@@ -459,9 +445,7 @@ public class AdminPurchaseController {
         return ResponseEntity.ok(Result.okWithData("獲取成功", options));
     }
 
-    // ==========================================
-    // 【新增】API: 獲取「庫存調整日誌」專屬篩選選項
-    // ==========================================
+    // API: 獲取「庫存調整日誌」專屬篩選選項
     @Operation(summary = "獲取庫存調整日誌篩選選項")
     @GetMapping("/api/admin/inventory/filter-options")
     public ResponseEntity<Result> getInventoryFilterOptions() {

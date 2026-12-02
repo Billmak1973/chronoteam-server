@@ -1468,6 +1468,16 @@
             const ps = paymentStatusMap[order.paymentStatus] || {label: '未知', cls: ''};
             const os = orderStatusMap[order.orderStatus] || {label: '未知', cls: ''};
 
+            // 商品分類中英文映射字典
+            const categoryMap = {
+                'pilot': '飛行錶',
+                'dive': '潛水錶',
+                'dress': '正裝錶',
+                'chronograph': '計時碼錶',
+                'vintage': '古董錶',
+                'others': '其它類型手錶'
+            };
+
             let deliveryHtml = order.deliveryMethod === 'EXPRESS' ? '<span style="color:#004085;"><i class="fas fa-truck"></i> 快遞</span>' :
                 order.deliveryMethod === 'STORE_PICKUP' ? '<span style="color:#155724;"><i class="fas fa-store"></i> 門店自取</span>' :
                     order.deliveryMethod === 'OFFLINE_DIRECT' ? '<span style="color:#fd7e14; font-weight:600;"><i class="fas fa-walking"></i> 線下直接領取</span>' :
@@ -1520,9 +1530,7 @@
                 }
             }
 
-            // ==========================================
             // 操作按鈕邏輯 (已按需求修改顯示條件)
-            // ==========================================
             let actionButtonsHtml = '';
             if (order.delivery === true) {
                 // 核心條件：courier_id 為 null，或者 (courier_id 不為 null 且 order_status 為 'PAID')
@@ -1551,9 +1559,7 @@
                 }
             }
 
-            // ==========================================
             // 快遞狀態更新按鈕渲染邏輯
-            // ==========================================
             let courierActionBtnHtml = '';
             // 條件：有快遞員 且 狀態為 PAID 或 SHIPPED
             if (order.courierUsername && (order.orderStatus === 'PAID' || order.orderStatus === 'SHIPPED')) {
@@ -1586,9 +1592,7 @@
             const estimatedDeliveryHtml = order.estimatedDeliveryDate ? `<span style="color:#004085;">${formatDateOnly(order.estimatedDeliveryDate)}</span>` : '<span class="text-muted">-</span>';
             const appointmentDateHtml = order.appointmentDate ? `<span style="color:#155724;">${formatDateOnly(order.appointmentDate)}</span>` : '<span class="text-muted">-</span>';
 
-            // ==========================================
             // 部分退款金額顯示邏輯
-            // ==========================================
             let amountDisplayHtml = '';
             if (order.paymentStatus === 'PARTIALLY_REFUNDED') {
                 // 顯示實際消費金額和退款金額
@@ -1611,20 +1615,21 @@
                 amountDisplayHtml = `<span style="color:var(--accent); font-weight:700;">HK$ ${formatMoney(order.totalAmount)}</span>`;
             }
 
-            // ==========================================
             // 訂單明細渲染（新增退款明細顯示）
-            // ==========================================
             let detailsRowsHtml = '';
             if (order.items && order.items.length > 0) {
-                const itemsHtml = order.items.map(it => `
+                const itemsHtml = order.items.map(it => {
+                    const categoryName = it.productCategory ? (categoryMap[it.productCategory.toLowerCase()] || it.productCategory) : '-';
+
+                    return `
             <div class="item-card" style="margin-bottom:0;">
                 <img class="item-img" src="/images/products/${it.productImage || 'placeholder.png'}" onerror="this.src='/images/placeholder.png'" alt="Product">
                 <div class="item-info">
                     <div class="item-name">${it.productName || '未知商品'}</div>
-                    <div class="item-meta">數量: ${it.quantity} | 單價: HK$ ${formatMoney(it.price)} | 分類: ${it.productCategory || '-'}</div>
+                    <div class="item-meta">數量: ${it.quantity} | 單價: HK$ ${formatMoney(it.price)} | 分類: ${categoryName}</div>
                 </div>
                 <div class="item-price">HK$ ${formatMoney(it.subtotal)}</div>
-            </div>`).join('');
+            </div>`}).join('');
 
                 // 如果是部分退款，顯示退款明細
                 let refundItemsHtml = '';
@@ -1731,7 +1736,7 @@
                 onlineOrderRetentionDays = data.onlineOrderRetentionDays;
                 offlinePaymentDays = data.offlinePaymentDays;
 
-                // 【新增權限判斷】更新篩選條件下的總消費金額顯示
+                // 【權限判斷】更新篩選條件下的總消費金額顯示
                 const buyerMode = document.getElementById('filter-buyer-mode').value;
                 const totalSpentEl = document.getElementById('filtered-total-spent-amount');
 

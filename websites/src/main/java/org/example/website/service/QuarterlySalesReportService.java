@@ -29,7 +29,7 @@ public class QuarterlySalesReportService {
      * @param storeId        門店ID (線上通常為 null)
      */
     @Transactional
-    public void recordSale(Integer productId, String productName, String brand,
+    public void recordSale(Integer productId, String productName, String brand,String category,
                            BigDecimal unitPrice, Integer quantity, BigDecimal totalAmount,
                            String salesChannel, Long storeId) {
 
@@ -59,8 +59,7 @@ public class QuarterlySalesReportService {
             newReport.setProductId(productId);
             newReport.setProductName(productName);
             newReport.setBrand(brand);
-
-            // 【新增字段賦值】
+            newReport.setCategory(category); // 【新增賦值】
             newReport.setSalesChannel(salesChannel);
             newReport.setStoreId(storeId);
 
@@ -77,7 +76,7 @@ public class QuarterlySalesReportService {
      * 邏輯：查找匹配的記錄，累加 refund_quantity 和 refund_amount
      */
     @Transactional
-    public void recordReturn(Integer productId, String productName, String brand,
+    public void recordReturn(Integer productId, String productName, String brand,String category,
                              BigDecimal unitPrice, Integer returnQuantity, BigDecimal returnAmount,
                              String salesChannel, Long storeId) {
 
@@ -113,6 +112,7 @@ public class QuarterlySalesReportService {
             newReport.setProductId(productId);
             newReport.setProductName(productName);
             newReport.setBrand(brand);
+            newReport.setCategory(category);
             newReport.setSalesChannel(salesChannel);
             newReport.setStoreId(storeId);
             newReport.setUnitPrice(unitPrice);

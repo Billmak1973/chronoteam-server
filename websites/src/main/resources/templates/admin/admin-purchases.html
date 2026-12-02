@@ -1964,7 +1964,7 @@
                 document.getElementById('addPurchaseModal').style.display = 'flex';
                 document.body.style.overflow = 'hidden';
             } catch (err) {
-                // ✅ 加上兜底，以後再出錯會直接提示，而不是「無反應」
+                //  加上兜底，以後再出錯會直接提示，而不是「無反應」
                 console.error('打開編輯彈窗失敗:', err);
                 if (typeof showNotification === 'function') {
                     showNotification('❌ 打開編輯彈窗失敗：' + err.message, true);
@@ -2082,6 +2082,7 @@
                 console.log('⚠️ 當前用戶無關聯門店，使用默認線上總倉');
                 document.getElementById('warehouseType').value = 'ONLINE';
                 toggleStoreSelect();
+                loadStoresAndSelectDefault(null); // 【新增】預先加載門店，切換時即有數據
             }
         }
 

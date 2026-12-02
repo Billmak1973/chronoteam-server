@@ -326,6 +326,7 @@ public class OrderService {
                         product.getProductId(),
                         product.getDescription(),
                         product.getBrand(),
+                        product.getCategory(),
                         product.getPrice(),
                         item.getQuantity(),
                         itemTotalAmount,
@@ -339,6 +340,7 @@ public class OrderService {
                         product.getProductId(),
                         product.getDescription(),
                         product.getBrand(),
+                        product.getCategory(),
                         product.getPrice(),
                         item.getQuantity(),
                         itemTotalAmount,
@@ -351,14 +353,18 @@ public class OrderService {
 
     /**
      * 更新門店每日業務報表 (針對線上支付線下取貨場景)
+     * 【核心修復】：同時同步更新全局 DailyBusinessReport 的線下及匯總指標
      */
     private void updateStoreDailyReportForPickup(Order order, Long storeId) {
         if (storeId == null) return;
 
-        LocalDate reportDate = LocalDate.now(); // 或使用 order.getPaidAt().toLocalDate()
+        LocalDate reportDate = order.getPaidAt() != null ? order.getPaidAt().toLocalDate() : LocalDate.now();
+        int itemsSold = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
 
-        // 查找或創建該門店當日的報表
-        StoreDailyReport report = storeDailyReportRepository.findByStore_StoreIdAndReportDate(storeId, reportDate)
+        // ==========================================
+        // 1. 更新【門店】每日業務報表
+        // ==========================================
+        StoreDailyReport storeReport = storeDailyReportRepository.findByStore_StoreIdAndReportDate(storeId, reportDate)
                 .orElseGet(() -> {
                     StoreDailyReport newReport = new StoreDailyReport();
                     OfflineStore store = offlineStoreRepository.findById(storeId)
@@ -368,15 +374,30 @@ public class OrderService {
                     return newReport;
                 });
 
-        // 累加門店 GMV
-        BigDecimal currentGmv = report.getStoreGmv() != null ? report.getStoreGmv() : BigDecimal.ZERO;
-        report.setStoreGmv(currentGmv.add(order.getTotalAmount()));
+        BigDecimal currentGmv = storeReport.getStoreGmv() != null ? storeReport.getStoreGmv() : BigDecimal.ZERO;
+        storeReport.setStoreGmv(currentGmv.add(order.getTotalAmount()));
 
-        // 累加門店訂單數
-        Integer currentOrders = report.getStoreOrders() != null ? report.getStoreOrders() : 0;
-        report.setStoreOrders(currentOrders + 1);
+        Integer currentOrders = storeReport.getStoreOrders() != null ? storeReport.getStoreOrders() : 0;
+        storeReport.setStoreOrders(currentOrders + 1);
 
-        storeDailyReportRepository.save(report);
+        storeDailyReportRepository.save(storeReport);
+
+        // 2. 【核心補充】：同步更新【全局】每日業務報表
+        DailyBusinessReport dailyReport = dailyBusinessReportRepository.findByReportDate(reportDate)
+                .orElseGet(() -> {
+                    DailyBusinessReport newReport = new DailyBusinessReport();
+                    newReport.setReportDate(reportDate);
+                    return newReport;
+                });
+
+        dailyReport.setOfflineGmv(dailyReport.getOfflineGmv().add(order.getTotalAmount()));
+        dailyReport.setOfflineOrders(dailyReport.getOfflineOrders() + 1);
+        dailyReport.setOfflineItemsSold(dailyReport.getOfflineItemsSold() + itemsSold);
+        dailyReport.setTotalOrders(dailyReport.getTotalOrders() + 1);
+        dailyReport.setTotalItemsSold(dailyReport.getTotalItemsSold() + itemsSold);
+        dailyReport.setTotalGmv(dailyReport.getTotalGmv().add(order.getTotalAmount()));
+
+        dailyBusinessReportRepository.save(dailyReport);
     }
 
     /**
@@ -677,34 +698,43 @@ public class OrderService {
 
     /**
      * 更新每日業務報告 (記錄退款) - 僅針對線上訂單
-     * 注意：線下訂單的退款現在由 updateStoreDailyReportForCancellation 處理
+     * 【語義】：取消已付款訂單 = 純退款，因此「退款總額」與「純退款總額」必須同步累加，
+     *          同時必須同步「全平台匯總」的兩個退款欄位。
+     *          換貨抵扣 (ExchangeDeduction) 與此流程無關，禁止在此累加。
      */
     @Transactional
     public void updateDailyBusinessReportForCancellation(Order order) {
-        // 【核心判斷】：如果是線下訂單，直接跳過，不操作全局報表
+        // 【核心判斷】：如果是線下訂單，直接跳過，不操作全局報表的線上欄位
         if ("OFFLINE".equals(order.getOrderSource())) {
             return;
         }
 
-        // 使用訂單創建日期或付款日期作為報表日期
-        LocalDate reportDate = order.getPaidAt() != null ? order.getPaidAt().toLocalDate() : order.getCreatedAt().toLocalDate();
-
+        LocalDate reportDate = order.getPaidAt() != null
+                ? order.getPaidAt().toLocalDate()
+                : order.getCreatedAt().toLocalDate();
         DailyBusinessReport report = dailyBusinessReportRepository.findByReportDate(reportDate)
                 .orElseThrow(() -> new RuntimeException("找不到當日的業務報表，無法記錄退款"));
 
         int itemCount = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
         BigDecimal refundAmount = order.getTotalAmount();
 
-        // 1. 增加總退貨件數和總退款金額 (僅線上)
-        report.setRefundCount(report.getRefundCount() + itemCount);
-        report.setRefundAmount(report.getRefundAmount().add(refundAmount));
+        // 1. 線上指標：總額欄位 + 純退款欄位 + 件數 同步累加
+        report.setOnlineRefundAmount(report.getOnlineRefundAmount().add(refundAmount));
+        report.setOnlinePureRefundAmount(report.getOnlinePureRefundAmount().add(refundAmount)); // ← 新增
+        report.setOnlineRefundCount(report.getOnlineRefundCount() + itemCount);                   // ← 補件數(可選)
+
+        // 2. 全平台匯總指標同步
+        report.setTotalRefundAmount(report.getTotalRefundAmount().add(refundAmount));
+        report.setTotalPureRefundAmount(report.getTotalPureRefundAmount().add(refundAmount));     // ← 新增
+        report.setTotalRefundCount(report.getTotalRefundCount() + itemCount);
 
         dailyBusinessReportRepository.save(report);
     }
 
     /**
      * 更新【門店】每日業務報告 (記錄線下訂單取消/退款)
-     * 核心原則：減少門店當日 GMV 和訂單數，增加門店當日退款額。
+     * 【核心修復】：同時同步更新全局 DailyBusinessReport 的退款及匯總指標
+     * 【本次修改】：補上線下/全平台的「純退款」欄位，維持 totalPure = onlinePure + offlinePure 恆等式
      */
     @Transactional
     public void updateStoreDailyReportForCancellation(Order order) {
@@ -714,25 +744,46 @@ public class OrderService {
         }
 
         OfflineStore store = order.getOfflineStore();
-        // 使用訂單付款日期或創建日期作為報表日期
-        LocalDate reportDate = order.getPaidAt() != null ? order.getPaidAt().toLocalDate() : order.getCreatedAt().toLocalDate();
-
-        // 查找該門店當天的報表
-        StoreDailyReport storeReport = storeDailyReportRepository.findByStore_StoreIdAndReportDate(store.getStoreId(), reportDate)
-                .orElseThrow(() -> new RuntimeException("找不到該門店當日的業務報表，無法記錄退款"));
-
+        LocalDate reportDate = order.getPaidAt() != null
+                ? order.getPaidAt().toLocalDate()
+                : order.getCreatedAt().toLocalDate();
         int itemCount = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
         BigDecimal refundAmount = order.getTotalAmount();
 
-        // 1. 增加門店當日退款金額
-        BigDecimal currentRefund = storeReport.getStoreRefundAmount() != null ? storeReport.getStoreRefundAmount() : BigDecimal.ZERO;
+        // ==========================================
+        // 1. 更新【門店】每日業務報表
+        // ==========================================
+        StoreDailyReport storeReport = storeDailyReportRepository
+                .findByStore_StoreIdAndReportDate(store.getStoreId(), reportDate)
+                .orElseThrow(() -> new RuntimeException("找不到該門店當日的業務報表，無法記錄退款"));
+
+        BigDecimal currentRefund = storeReport.getStoreRefundAmount() != null
+                ? storeReport.getStoreRefundAmount() : BigDecimal.ZERO;
         storeReport.setStoreRefundAmount(currentRefund.add(refundAmount));
 
-        // 2. 增加門店當日退貨件數
-        Integer currentRefundCount = storeReport.getStoreRefundCount() != null ? storeReport.getStoreRefundCount() : 0;
+        Integer currentRefundCount = storeReport.getStoreRefundCount() != null
+                ? storeReport.getStoreRefundCount() : 0;
         storeReport.setStoreRefundCount(currentRefundCount + itemCount);
 
         storeDailyReportRepository.save(storeReport);
+
+        // ==========================================
+        // 2. 【核心補充】：同步更新【全局】每日業務報表的退款指標
+        // ==========================================
+        DailyBusinessReport dailyReport = dailyBusinessReportRepository.findByReportDate(reportDate)
+                .orElseThrow(() -> new RuntimeException("找不到當日的業務報表，無法記錄退款"));
+
+        // 線下退款指標：總額 + 純退款 + 件數
+        dailyReport.setOfflineRefundAmount(dailyReport.getOfflineRefundAmount().add(refundAmount));
+        dailyReport.setOfflinePureRefundAmount(dailyReport.getOfflinePureRefundAmount().add(refundAmount)); // ← 新增
+        dailyReport.setOfflineRefundCount(dailyReport.getOfflineRefundCount() + itemCount);                 // ← 補件數(可選)
+
+        // 全平台匯總指標：總額 + 純退款 + 件數
+        dailyReport.setTotalRefundAmount(dailyReport.getTotalRefundAmount().add(refundAmount));
+        dailyReport.setTotalPureRefundAmount(dailyReport.getTotalPureRefundAmount().add(refundAmount));     // ← 新增
+        dailyReport.setTotalRefundCount(dailyReport.getTotalRefundCount() + itemCount);
+
+        dailyBusinessReportRepository.save(dailyReport);
     }
 
     @Transactional
@@ -877,14 +928,16 @@ public class OrderService {
         // 4. 保存訂單狀態更新
         orderRepository.save(order);
 
-        // 5. 如果需要，更新業務報表 (僅針對情況 A)
+        // 5. 如果需要，更新業務報表 (僅針對情況 A: PENDING_OFFLINE -> PAID_OFFLINE)
         if (shouldUpdateReport) {
             OfflineStore store = order.getOfflineStore();
             LocalDate reportDate = now.toLocalDate();
+            int itemsSold = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
 
+            // ==========================================
             // 5.1 更新【門店】每日業務報表
-            StoreDailyReport storeReport = storeDailyReportRepository
-                    .findByStore_StoreIdAndReportDate(store.getStoreId(), reportDate)
+            // ==========================================
+            StoreDailyReport storeReport = storeDailyReportRepository.findByStore_StoreIdAndReportDate(store.getStoreId(), reportDate)
                     .orElseGet(() -> {
                         StoreDailyReport newReport = new StoreDailyReport();
                         newReport.setStore(store);
@@ -897,9 +950,31 @@ public class OrderService {
 
             Integer currentOrders = storeReport.getStoreOrders() != null ? storeReport.getStoreOrders() : 0;
             storeReport.setStoreOrders(currentOrders + 1);
+
             storeDailyReportRepository.save(storeReport);
 
-            // 5.2 更新季度銷售報表
+            // ==========================================
+            // 5.2 【核心補充】：同步更新【全局】每日業務報表
+            // ==========================================
+            DailyBusinessReport dailyReport = dailyBusinessReportRepository.findByReportDate(reportDate)
+                    .orElseGet(() -> {
+                        DailyBusinessReport newReport = new DailyBusinessReport();
+                        newReport.setReportDate(reportDate);
+                        return newReport;
+                    });
+
+            dailyReport.setOfflineGmv(dailyReport.getOfflineGmv().add(order.getTotalAmount()));
+            dailyReport.setOfflineOrders(dailyReport.getOfflineOrders() + 1);
+            dailyReport.setOfflineItemsSold(dailyReport.getOfflineItemsSold() + itemsSold);
+            dailyReport.setTotalOrders(dailyReport.getTotalOrders() + 1);
+            dailyReport.setTotalItemsSold(dailyReport.getTotalItemsSold() + itemsSold);
+            dailyReport.setTotalGmv(dailyReport.getTotalGmv().add(order.getTotalAmount()));
+
+            dailyBusinessReportRepository.save(dailyReport);
+
+            // ==========================================
+            // 5.3 更新季度銷售報表 (保持不變)
+            // ==========================================
             Long storeId = store.getStoreId();
             for (OrderItem item : order.getItems()) {
                 Product product = item.getProduct();
@@ -909,6 +984,7 @@ public class OrderService {
                         product.getProductId(),
                         product.getDescription(),
                         product.getBrand(),
+                        product.getCategory(),
                         product.getPrice(),
                         item.getQuantity(),
                         itemTotalAmount,

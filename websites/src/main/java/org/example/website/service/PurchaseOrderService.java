@@ -19,6 +19,8 @@ public class PurchaseOrderService {
     private final OfflineStoreRepository offlineStoreRepository;
     private final DailyBusinessReportRepository dailyBusinessReportRepository;
     private final  InventoryManagementService inventoryManagementService;
+    private final StoreDailyReportRepository storeDailyReportRepository;
+
     @Transactional
     public PurchaseOrder createPurchaseOrder(AdminPurchaseController.PurchaseOrderRequest request,
                                              User operator) {
@@ -123,9 +125,9 @@ public class PurchaseOrderService {
             }
         }
 
-        // 【新增 3】：如果狀態從 PENDING 變更為 COMPLETED，則將成本計入當日的 DailyBusinessReport
+        // 【核心修改 3】：如果狀態從 PENDING 變更為 COMPLETED，則將成本精確計入當日的 DailyBusinessReport
         if (newStatus == PurchaseOrder.PurchaseStatus.COMPLETED && oldStatus != PurchaseOrder.PurchaseStatus.COMPLETED) {
-            // 獲取當日日期 (財務上通常以實際操作完成日為準，若業務規定按進貨日算，可改為 order.getPurchaseDate())
+            // 獲取當日日期 (財務上通常以實際操作完成日為準)
             LocalDate reportDate = LocalDate.now();
 
             // 查找或創建當日的業務報表
@@ -136,14 +138,53 @@ public class PurchaseOrderService {
                         return newReport;
                     });
 
-            // 累加收購成本 (防 Null 保護)
-            BigDecimal currentCost = report.getAcquisitionCost() != null ? report.getAcquisitionCost() : BigDecimal.ZERO;
             BigDecimal orderCost = order.getTotalCost() != null ? order.getTotalCost() : BigDecimal.ZERO;
 
-            report.setAcquisitionCost(currentCost.add(orderCost));
+            // 防 Null 保護，獲取當前報表中的各項成本
+            BigDecimal currentOnlineCost = report.getOnlineAcquisitionCost() != null ? report.getOnlineAcquisitionCost() : BigDecimal.ZERO;
+            BigDecimal currentOfflineCost = report.getOfflineAcquisitionCost() != null ? report.getOfflineAcquisitionCost() : BigDecimal.ZERO;
+            BigDecimal currentTotalCost = report.getTotalAcquisitionCost() != null ? report.getTotalAcquisitionCost() : BigDecimal.ZERO;
+
+            // 根據倉庫類型累加對應的渠道成本
+            if (order.getWarehouseType() == PurchaseOrder.WarehouseType.ONLINE) {
+                report.setOnlineAcquisitionCost(currentOnlineCost.add(orderCost));
+            } else if (order.getWarehouseType() == PurchaseOrder.WarehouseType.OFFLINE) {
+                report.setOfflineAcquisitionCost(currentOfflineCost.add(orderCost));
+            }
+
+            // 【關鍵】無論線上還是線下，都必須累加「全平台總收購成本」
+            report.setTotalAcquisitionCost(currentTotalCost.add(orderCost));
 
             // 保存報表更新
             dailyBusinessReportRepository.save(report);
+            // ==========================================
+            // B.【核心新增】若是線下門店採購，同步更新【門店日報表】的收購成本
+            //    維度：store_id + report_date（對應 uk_store_date 唯一索引）
+            // ==========================================
+            if (order.getWarehouseType() == PurchaseOrder.WarehouseType.OFFLINE && order.getStore() != null) {
+                Long storeId = order.getStore().getStoreId();
+
+                StoreDailyReport storeReport = storeDailyReportRepository
+                        .findByStore_StoreIdAndReportDate(storeId, reportDate)
+                        .orElseGet(() -> {
+                            // 該門店當天第一筆記錄 → 新建報表骨架
+                            StoreDailyReport newStoreReport = new StoreDailyReport();
+                            newStoreReport.setStore(order.getStore()); // 直接復用已加載的 OfflineStore 實體
+                            newStoreReport.setReportDate(reportDate);
+                            newStoreReport.setStoreGmv(BigDecimal.ZERO);
+                            newStoreReport.setStoreOrders(0);
+                            newStoreReport.setStoreRefundAmount(BigDecimal.ZERO);
+                            newStoreReport.setStoreRefundCount(0);
+                            return newStoreReport;
+                        });
+
+                // 防 Null 保護 + 累加收購成本
+                BigDecimal currentStoreAcqCost = storeReport.getStoreAcquisitionCost() != null
+                        ? storeReport.getStoreAcquisitionCost() : BigDecimal.ZERO;
+                storeReport.setStoreAcquisitionCost(currentStoreAcqCost.add(orderCost));
+
+                storeDailyReportRepository.save(storeReport);
+            }
         }
 
         // 7. 保存到數據庫

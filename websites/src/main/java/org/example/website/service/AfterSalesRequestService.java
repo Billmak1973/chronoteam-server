@@ -29,6 +29,7 @@ public class AfterSalesRequestService {
     private final AfterSalesRequestItemRepository afterSalesRequestItemRepository;
     private final InventoryAdjustmentLogRepository adjustmentLogRepository;
     private final QuarterlySalesReportService quarterlySalesReportService;
+    private final DailyBusinessReportRepository dailyBusinessReportRepository;
 
     @Transactional
     public AfterSalesRequest createAfterSalesRequest(String username, ReturnRequestDTO dto, AfterSalesRequest.RequestType reqType) {
@@ -182,7 +183,7 @@ public class AfterSalesRequestService {
 
     /**
      * 【核心修正】：更新【門店】每日業務報表中的「換貨」財務數據
-     * 並且同步更新【門店】季度銷售報表
+     * 並且同步更新【門店】季度銷售報表 與 【全平台】每日業務報表
      */
     private void updateStoreDailyReportForExchange(AfterSalesRequest request, Order newOrder) {
         try {
@@ -192,7 +193,9 @@ public class AfterSalesRequestService {
             OfflineStore store = offlineStoreRepository.findById(storeId)
                     .orElseThrow(() -> new RuntimeException("關聯的門店不存在，ID: " + storeId));
 
-            // 1. 更新門店每日報表 (StoreDailyReport) - 原有邏輯
+            // ==========================================
+            // 1. 更新門店每日報表 (StoreDailyReport)
+            // ==========================================
             StoreDailyReport storeReport = storeDailyReportRepository.findByStore_StoreIdAndReportDate(storeId, reportDate)
                     .orElseGet(() -> {
                         StoreDailyReport newReport = new StoreDailyReport();
@@ -201,61 +204,118 @@ public class AfterSalesRequestService {
                         return newReport;
                     });
 
-            // A. 記錄「舊商品退貨」部分
+            // A. 記錄「舊商品退貨」部分 (換貨抵扣)
             BigDecimal refundAmount = request.getTotalRefundAmount() != null ? request.getTotalRefundAmount() : BigDecimal.ZERO;
+            int totalReturnItems = request.getItems().stream().mapToInt(AfterSalesRequestItem::getReturnQuantity).sum();
+
             if (refundAmount.compareTo(BigDecimal.ZERO) > 0) {
                 BigDecimal currentRefund = storeReport.getStoreRefundAmount() != null ? storeReport.getStoreRefundAmount() : BigDecimal.ZERO;
                 storeReport.setStoreRefundAmount(currentRefund.add(refundAmount));
 
-                int totalReturnItems = request.getItems().stream().mapToInt(AfterSalesRequestItem::getReturnQuantity).sum();
+                BigDecimal currentExchangeDeduction = storeReport.getStoreExchangeDeductionAmount() != null ? storeReport.getStoreExchangeDeductionAmount() : BigDecimal.ZERO;
+                storeReport.setStoreExchangeDeductionAmount(currentExchangeDeduction.add(refundAmount));
+
                 storeReport.setStoreRefundCount(storeReport.getStoreRefundCount() + totalReturnItems);
             }
 
-            // B. 記錄「新商品購物」部分 (透過新生成的線下訂單)
+            // B. 記錄「新商品購物」部分
             if (newOrder != null) {
                 BigDecimal currentGmv = storeReport.getStoreGmv() != null ? storeReport.getStoreGmv() : BigDecimal.ZERO;
                 storeReport.setStoreGmv(currentGmv.add(newOrder.getTotalAmount()));
 
                 Integer currentOrders = storeReport.getStoreOrders() != null ? storeReport.getStoreOrders() : 0;
                 storeReport.setStoreOrders(currentOrders + 1);
+            }
+            storeDailyReportRepository.save(storeReport);
 
-                // 2. 【新增核心邏輯】：更新門店季度銷售報表 (QuarterlySalesReport)
+            // ==========================================
+            // 2. 【新增】更新全平台每日業務報表 (DailyBusinessReport)
+            // ==========================================
+            DailyBusinessReport dailyReport = dailyBusinessReportRepository.findByReportDate(reportDate)
+                    .orElseGet(() -> {
+                        DailyBusinessReport newDailyReport = new DailyBusinessReport();
+                        newDailyReport.setReportDate(reportDate);
+                        return newDailyReport;
+                    });
+
+            // A. 累加「舊商品退貨」數據 (換貨抵扣)
+            if (refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+                // 線下退款總額 & 換貨抵扣
+                BigDecimal curOfflineRefund = dailyReport.getOfflineRefundAmount() != null ? dailyReport.getOfflineRefundAmount() : BigDecimal.ZERO;
+                dailyReport.setOfflineRefundAmount(curOfflineRefund.add(refundAmount));
+
+                BigDecimal curOfflineExDed = dailyReport.getOfflineExchangeDeductionAmount() != null ? dailyReport.getOfflineExchangeDeductionAmount() : BigDecimal.ZERO;
+                dailyReport.setOfflineExchangeDeductionAmount(curOfflineExDed.add(refundAmount));
+
+                // 全平台退款總額 & 換貨抵扣
+                BigDecimal curTotalRefund = dailyReport.getTotalRefundAmount() != null ? dailyReport.getTotalRefundAmount() : BigDecimal.ZERO;
+                dailyReport.setTotalRefundAmount(curTotalRefund.add(refundAmount));
+
+                BigDecimal curTotalExDed = dailyReport.getTotalExchangeDeductionAmount() != null ? dailyReport.getTotalExchangeDeductionAmount() : BigDecimal.ZERO;
+                dailyReport.setTotalExchangeDeductionAmount(curTotalExDed.add(refundAmount));
+
+                // 退貨件數
+                Integer curOfflineRefundCount = dailyReport.getOfflineRefundCount() != null ? dailyReport.getOfflineRefundCount() : 0;
+                dailyReport.setOfflineRefundCount(curOfflineRefundCount + totalReturnItems);
+                Integer curTotalRefundCount = dailyReport.getTotalRefundCount() != null ? dailyReport.getTotalRefundCount() : 0;
+                dailyReport.setTotalRefundCount(curTotalRefundCount + totalReturnItems);
+            }
+
+            // B. 累加「新商品購物」數據
+            if (newOrder != null) {
+                // 線下 GMV & 訂單數
+                BigDecimal curOfflineGmv = dailyReport.getOfflineGmv() != null ? dailyReport.getOfflineGmv() : BigDecimal.ZERO;
+                dailyReport.setOfflineGmv(curOfflineGmv.add(newOrder.getTotalAmount()));
+
+                BigDecimal curTotalGmv = dailyReport.getTotalGmv() != null ? dailyReport.getTotalGmv() : BigDecimal.ZERO;
+                dailyReport.setTotalGmv(curTotalGmv.add(newOrder.getTotalAmount()));
+
+                Integer curOfflineOrders = dailyReport.getOfflineOrders() != null ? dailyReport.getOfflineOrders() : 0;
+                dailyReport.setOfflineOrders(curOfflineOrders + 1);
+
+                // 全平台訂單數
+                Integer curTotalOrders = dailyReport.getTotalOrders() != null ? dailyReport.getTotalOrders() : 0;
+                dailyReport.setTotalOrders(curTotalOrders + 1);
+
+                // 售出件數 (線下 & 全平台)
+                int newOrderItemsCount = newOrder.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
+                Integer curOfflineItemsSold = dailyReport.getOfflineItemsSold() != null ? dailyReport.getOfflineItemsSold() : 0;
+                dailyReport.setOfflineItemsSold(curOfflineItemsSold + newOrderItemsCount);
+                Integer curTotalItemsSold = dailyReport.getTotalItemsSold() != null ? dailyReport.getTotalItemsSold() : 0;
+                dailyReport.setTotalItemsSold(curTotalItemsSold + newOrderItemsCount);
+            }
+
+            dailyBusinessReportRepository.save(dailyReport);
+
+            // ==========================================
+            // 3. 更新門店季度銷售報表 (QuarterlySalesReport)
+            // ==========================================
+            if (newOrder != null) {
                 for (OrderItem item : newOrder.getItems()) {
                     Product product = item.getProduct();
                     BigDecimal itemTotalAmount = product.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
-
-                    // 調用 recordSale，傳入 "OFFLINE" 渠道和具體的 storeId
                     quarterlySalesReportService.recordSale(
-                            product.getProductId(),
-                            product.getDescription(), // productName 快照
-                            product.getBrand(),       // brand 快照
-                            product.getPrice(),       // unitPrice
-                            item.getQuantity(),       // quantity
-                            itemTotalAmount,          // totalAmount
-                            "OFFLINE",                // salesChannel: 線下門店銷售
-                            storeId                   // storeId: 具體門店ID
+                            product.getProductId(), product.getDescription(), product.getCategory(), product.getBrand(),
+                            product.getPrice(), item.getQuantity(), itemTotalAmount, "OFFLINE", storeId
                     );
                 }
             }
-
-            storeDailyReportRepository.save(storeReport);
 
         } catch (NumberFormatException e) {
             System.err.println("⚠️ 無效的門店ID，無法更新門店換貨報表: " + request.getStoreId());
         } catch (Exception e) {
             System.err.println("⚠️ 更新門店換貨報表失敗: " + e.getMessage());
-            e.printStackTrace(); // 建議打印堆棧以便調試
+            e.printStackTrace();
         }
     }
 
 
     /**
-     * 【新增 4】：更新門店每日業務報表中的退貨/換貨數據
-     * 【核心修改】：同時更新門店季度銷售報表中的退貨統計
+     *   更新門店每日業務報表中的退貨數據
+     * 【核心修改】：同時更新門店季度銷售報表 與 【全平台】每日業務報表中的退貨統計
      */
     private void updateStoreDailyReportForReturn(AfterSalesRequest request) {
         try {
-            // 1. 解析門店 ID
             if (request.getStoreId() == null || request.getStoreId().trim().isEmpty()) {
                 System.err.println("⚠️ 售後申請未關聯門店，跳過門店報表更新");
                 return;
@@ -263,11 +323,12 @@ public class AfterSalesRequestService {
             Long storeId = Long.parseLong(request.getStoreId());
             LocalDate reportDate = request.getCompletedAt().toLocalDate();
 
-            // 2. 獲取門店實體
             OfflineStore store = offlineStoreRepository.findById(storeId)
                     .orElseThrow(() -> new RuntimeException("關聯的門店不存在，ID: " + storeId));
 
-            // 3. 查找或創建該門店當天的日报表
+            // ==========================================
+            // 1. 更新門店每日報表 (StoreDailyReport)
+            // ==========================================
             StoreDailyReport storeReport = storeDailyReportRepository.findByStore_StoreIdAndReportDate(storeId, reportDate)
                     .orElseGet(() -> {
                         StoreDailyReport newReport = new StoreDailyReport();
@@ -276,43 +337,61 @@ public class AfterSalesRequestService {
                         return newReport;
                     });
 
-            // 4. 計算本次退貨/換貨的總金額和總件數，並更新季度報表
             BigDecimal totalRefundAmount = BigDecimal.ZERO;
             int totalReturnItems = 0;
 
             for (AfterSalesRequestItem item : request.getItems()) {
                 if (item.getFinalSettleAmount() != null) {
-                    // 累加退款金額 (取絕對值，因為財務報表中退款通常記為正數支出或負數收入，這裡假設 storeRefundAmount 存的是正數規模)
                     totalRefundAmount = totalRefundAmount.add(item.getFinalSettleAmount().abs());
                 }
                 totalReturnItems += item.getReturnQuantity();
 
-                // ==========================================
-                // 【核心新增】：更新季度銷售報表 (QuarterlySalesReport)
-                // ==========================================
                 Product product = item.getProduct();
                 BigDecimal itemRefundAmount = item.getFinalSettleAmount() != null ? item.getFinalSettleAmount().abs() : BigDecimal.ZERO;
-
-                // 調用新增的 recordReturn 方法
-                // 參數說明: productId, productName, brand, unitPrice, returnQuantity, returnAmount, salesChannel, storeId
                 quarterlySalesReportService.recordReturn(
-                        product.getProductId(),
-                        product.getDescription(),
-                        product.getBrand(),
-                        product.getPrice(),       // 使用原單價作為匹配依據
-                        item.getReturnQuantity(),
-                        itemRefundAmount,
-                        "OFFLINE",                // 線下渠道
-                        storeId                   // 具體門店ID
+                        product.getProductId(), product.getDescription(), product.getCategory(), product.getBrand(),
+                        product.getPrice(), item.getReturnQuantity(), itemRefundAmount, "OFFLINE", storeId
                 );
             }
 
-            // 5. 累加到門店日報表字段中
+            // 累加到門店日報表
             storeReport.setStoreRefundAmount(storeReport.getStoreRefundAmount().add(totalRefundAmount));
+            BigDecimal currentPureRefund = storeReport.getStorePureRefundAmount() != null ? storeReport.getStorePureRefundAmount() : BigDecimal.ZERO;
+            storeReport.setStorePureRefundAmount(currentPureRefund.add(totalRefundAmount));
             storeReport.setStoreRefundCount(storeReport.getStoreRefundCount() + totalReturnItems);
-
-            // 6. 保存更新後的門店日報表
             storeDailyReportRepository.save(storeReport);
+
+            // ==========================================
+            // 2. 更新全平台每日業務報表 (DailyBusinessReport)
+            // ==========================================
+            DailyBusinessReport dailyReport = dailyBusinessReportRepository.findByReportDate(reportDate)
+                    .orElseGet(() -> {
+                        DailyBusinessReport newDailyReport = new DailyBusinessReport();
+                        newDailyReport.setReportDate(reportDate);
+                        return newDailyReport;
+                    });
+
+            // 累加線下退款總額 & 純退款總額
+            BigDecimal curOfflineRefund = dailyReport.getOfflineRefundAmount() != null ? dailyReport.getOfflineRefundAmount() : BigDecimal.ZERO;
+            dailyReport.setOfflineRefundAmount(curOfflineRefund.add(totalRefundAmount));
+
+            BigDecimal curOfflinePureRefund = dailyReport.getOfflinePureRefundAmount() != null ? dailyReport.getOfflinePureRefundAmount() : BigDecimal.ZERO;
+            dailyReport.setOfflinePureRefundAmount(curOfflinePureRefund.add(totalRefundAmount));
+
+            // 累加全平台退款總額 & 純退款總額
+            BigDecimal curTotalRefund = dailyReport.getTotalRefundAmount() != null ? dailyReport.getTotalRefundAmount() : BigDecimal.ZERO;
+            dailyReport.setTotalRefundAmount(curTotalRefund.add(totalRefundAmount));
+
+            BigDecimal curTotalPureRefund = dailyReport.getTotalPureRefundAmount() != null ? dailyReport.getTotalPureRefundAmount() : BigDecimal.ZERO;
+            dailyReport.setTotalPureRefundAmount(curTotalPureRefund.add(totalRefundAmount));
+
+            // 累加退貨件數
+            Integer curOfflineRefundCount = dailyReport.getOfflineRefundCount() != null ? dailyReport.getOfflineRefundCount() : 0;
+            dailyReport.setOfflineRefundCount(curOfflineRefundCount + totalReturnItems);
+            Integer curTotalRefundCount = dailyReport.getTotalRefundCount() != null ? dailyReport.getTotalRefundCount() : 0;
+            dailyReport.setTotalRefundCount(curTotalRefundCount + totalReturnItems);
+
+            dailyBusinessReportRepository.save(dailyReport);
 
         } catch (NumberFormatException e) {
             System.err.println("⚠️ 無效的門店ID，無法更新門店報表: " + request.getStoreId());

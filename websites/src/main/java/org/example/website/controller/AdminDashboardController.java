@@ -48,8 +48,8 @@ public class AdminDashboardController {
         // A. 線上數據
         DailyBusinessReport onlineReport = dailyReportRepo.findByReportDate(today).orElse(null);
         BigDecimal onlineGmv = (onlineReport != null && onlineReport.getOnlineGmv() != null) ? onlineReport.getOnlineGmv() : BigDecimal.ZERO;
-        BigDecimal onlineRefund = (onlineReport != null && onlineReport.getRefundAmount() != null) ? onlineReport.getRefundAmount() : BigDecimal.ZERO;
-        BigDecimal onlineAcqCost = (onlineReport != null && onlineReport.getAcquisitionCost() != null) ? onlineReport.getAcquisitionCost() : BigDecimal.ZERO;
+        BigDecimal onlineRefund = (onlineReport != null && onlineReport.getOnlineRefundAmount() != null) ? onlineReport.getOnlineRefundAmount() : BigDecimal.ZERO;
+        BigDecimal onlineAcqCost = (onlineReport != null && onlineReport.getOnlineAcquisitionCost() != null) ? onlineReport.getOnlineAcquisitionCost() : BigDecimal.ZERO;
 
         // B. 線下門店聚合數據
         BigDecimal offlineGmv = storeReportRepo.sumStoreGmvByDate(today);
