@@ -380,6 +380,10 @@ public class OrderService {
         Integer currentOrders = storeReport.getStoreOrders() != null ? storeReport.getStoreOrders() : 0;
         storeReport.setStoreOrders(currentOrders + 1);
 
+        // 累加門店售出件數
+        Integer currentItemsSold = storeReport.getStoreItemsSold() != null ? storeReport.getStoreItemsSold() : 0;
+        storeReport.setStoreItemsSold(currentItemsSold + itemsSold);
+
         storeDailyReportRepository.save(storeReport);
 
         // 2. 【核心補充】：同步更新【全局】每日業務報表

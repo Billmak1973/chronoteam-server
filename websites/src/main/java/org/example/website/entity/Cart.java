@@ -14,8 +14,8 @@ import java.time.LocalDateTime;
 @Table(name = "cart", indexes = {
        // 在 user_id 列上建立普通索引，加快「查詢某個用戶的購物車」的速度。
         @Index(name = "idx_cart_user", columnList = "user_id"),
-        //建立唯一索引。這意味著同一個用戶 (user_id) 對同一個商品 (prod_id) 只能有一條購物車記錄，防止重複添加。
-        @Index(name = "uk_user_product", columnList = "user_id, prod_id", unique = true)
+        // 邏輯：同一個用戶 + 同一個商品 + 同一個線上/線下標識 + 同一個門店(線上為NULL) = 唯一記錄
+        @Index(name = "uk_user_product_store", columnList = "user_id, prod_id, store_id", unique = true)
 })
 @Data
 public class Cart {
@@ -63,7 +63,7 @@ public class Cart {
  private OfflineStore store;
 
  /**
-  * 【新增 2】是否為線下/門店訂單標識
+  * 是否為線下/門店訂單標識
   * true: 代表該商品是從線下門店購買或預留的。
   * false: 代表該商品來自線上總倉。
   */

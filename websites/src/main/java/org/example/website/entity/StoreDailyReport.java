@@ -33,6 +33,10 @@ public class StoreDailyReport {
     @Column(name = "store_orders")
     private Integer storeOrders = 0;
 
+    // 門店當日售出件數
+    @Column(name = "store_items_sold")
+    private Integer storeItemsSold = 0;
+
     // ================= 門店退貨/換貨指標 (核心修改區) =================
 
     /**

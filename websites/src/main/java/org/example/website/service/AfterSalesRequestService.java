@@ -225,6 +225,10 @@ public class AfterSalesRequestService {
 
                 Integer currentOrders = storeReport.getStoreOrders() != null ? storeReport.getStoreOrders() : 0;
                 storeReport.setStoreOrders(currentOrders + 1);
+
+                Integer currentItemsSold = storeReport.getStoreItemsSold() != null ? storeReport.getStoreItemsSold() : 0;
+                int newOrderItemsCount = newOrder.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
+                storeReport.setStoreItemsSold(currentItemsSold + newOrderItemsCount);
             }
             storeDailyReportRepository.save(storeReport);
 

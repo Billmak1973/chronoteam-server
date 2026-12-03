@@ -2,10 +2,12 @@ package org.example.website.controller;
 
 import org.example.website.entity.*;
 import org.example.website.repository.*;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -25,15 +27,17 @@ public class AdminDashboardController {
     private final StoreDailyReportRepository storeReportRepo;
     private final OrderRepository orderRepo;
     private final OfflineStoreRepository offlineStoreRepository;
-    private final UserRepository userRepository; // 構造器注入
 
-    public AdminDashboardController(SellApplicationRepository sellApplicationRepository, DailyBusinessReportRepository dailyReportRepo, StoreDailyReportRepository storeReportRepo, OrderRepository orderRepo, OfflineStoreRepository offlineStoreRepository, UserRepository userRepository) {
+    public AdminDashboardController(SellApplicationRepository sellApplicationRepository,
+                                    DailyBusinessReportRepository dailyReportRepo,
+                                    StoreDailyReportRepository storeReportRepo,
+                                    OrderRepository orderRepo,
+                                    OfflineStoreRepository offlineStoreRepository) {
         this.sellApplicationRepository = sellApplicationRepository;
         this.dailyReportRepo = dailyReportRepo;
         this.storeReportRepo = storeReportRepo;
         this.orderRepo = orderRepo;
         this.offlineStoreRepository = offlineStoreRepository;
-        this.userRepository = userRepository;
     }
 
     @GetMapping("/dashboard")
@@ -44,30 +48,31 @@ public class AdminDashboardController {
         LocalDateTime startOfDay = today.atStartOfDay();
         LocalDateTime endOfDay = today.plusDays(1).atStartOfDay();
 
-        // ================= 1. 今日總營收與成本統計 =================
-        // A. 線上數據
-        DailyBusinessReport onlineReport = dailyReportRepo.findByReportDate(today).orElse(null);
-        BigDecimal onlineGmv = (onlineReport != null && onlineReport.getOnlineGmv() != null) ? onlineReport.getOnlineGmv() : BigDecimal.ZERO;
-        BigDecimal onlineRefund = (onlineReport != null && onlineReport.getOnlineRefundAmount() != null) ? onlineReport.getOnlineRefundAmount() : BigDecimal.ZERO;
-        BigDecimal onlineAcqCost = (onlineReport != null && onlineReport.getOnlineAcquisitionCost() != null) ? onlineReport.getOnlineAcquisitionCost() : BigDecimal.ZERO;
+        // ================= 1. 今日總營收與成本統計 (直接從 DailyBusinessReport 讀取匯總數據) =================
+        DailyBusinessReport todayReport = dailyReportRepo.findByReportDate(today).orElse(null);
 
-        // B. 線下門店聚合數據
-        BigDecimal offlineGmv = storeReportRepo.sumStoreGmvByDate(today);
-        BigDecimal offlineRefund = storeReportRepo.sumStoreRefundAmountByDate(today);
-        BigDecimal offlineAcqCost = storeReportRepo.sumStoreAcquisitionCostByDate(today);
+        // 1.1 GMV (營業額)
+        BigDecimal todayTotalGmv = (todayReport != null && todayReport.getTotalGmv() != null) ? todayReport.getTotalGmv() : BigDecimal.ZERO;
+        BigDecimal onlineGmv = (todayReport != null && todayReport.getOnlineGmv() != null) ? todayReport.getOnlineGmv() : BigDecimal.ZERO;
+        BigDecimal offlineGmv = (todayReport != null && todayReport.getOfflineGmv() != null) ? todayReport.getOfflineGmv() : BigDecimal.ZERO;
 
-        // C. 匯總計算
-        BigDecimal todayTotalGmv = onlineGmv.add(offlineGmv);
-        BigDecimal totalRefund = onlineRefund.add(offlineRefund);
-        BigDecimal totalAcqCost = onlineAcqCost.add(offlineAcqCost);
+        // 1.2 退款與收購成本 (同樣直接讀取匯總字段)
+        BigDecimal totalRefund = (todayReport != null && todayReport.getTotalRefundAmount() != null) ? todayReport.getTotalRefundAmount() : BigDecimal.ZERO;
+        BigDecimal totalAcqCost = (todayReport != null && todayReport.getTotalAcquisitionCost() != null) ? todayReport.getTotalAcquisitionCost() : BigDecimal.ZERO;
+
+        // 為了兼容 Modal 的單獨顯示，保留線上/線下拆分變量
+        BigDecimal onlineRefund = (todayReport != null && todayReport.getOnlineRefundAmount() != null) ? todayReport.getOnlineRefundAmount() : BigDecimal.ZERO;
+        BigDecimal offlineRefund = (todayReport != null && todayReport.getOfflineRefundAmount() != null) ? todayReport.getOfflineRefundAmount() : BigDecimal.ZERO;
+        BigDecimal onlineAcqCost = (todayReport != null && todayReport.getOnlineAcquisitionCost() != null) ? todayReport.getOnlineAcquisitionCost() : BigDecimal.ZERO;
+        BigDecimal offlineAcqCost = (todayReport != null && todayReport.getOfflineAcquisitionCost() != null) ? todayReport.getOfflineAcquisitionCost() : BigDecimal.ZERO;
+
+        // 1.3 匯總計算毛利潤
         BigDecimal todayGrossProfit = todayTotalGmv.subtract(totalRefund).subtract(totalAcqCost);
         boolean isGrossProfitNegative = todayGrossProfit != null && todayGrossProfit.compareTo(BigDecimal.ZERO) < 0;
 
         // ================= 2. 昨日總營收 & 漲跌幅計算 =================
-        DailyBusinessReport yesterdayOnlineReport = dailyReportRepo.findByReportDate(yesterday).orElse(null);
-        BigDecimal yOnlineGmv = (yesterdayOnlineReport != null && yesterdayOnlineReport.getOnlineGmv() != null) ? yesterdayOnlineReport.getOnlineGmv() : BigDecimal.ZERO;
-        BigDecimal yOfflineGmv = storeReportRepo.sumStoreGmvByDate(yesterday);
-        BigDecimal yesterdayTotalGmv = yOnlineGmv.add(yOfflineGmv);
+        DailyBusinessReport yesterdayReport = dailyReportRepo.findByReportDate(yesterday).orElse(null);
+        BigDecimal yesterdayTotalGmv = (yesterdayReport != null && yesterdayReport.getTotalGmv() != null) ? yesterdayReport.getTotalGmv() : BigDecimal.ZERO;
 
         String gmvTrendPercent = "0.00";
         if (yesterdayTotalGmv.compareTo(BigDecimal.ZERO) > 0) {
@@ -78,7 +83,7 @@ public class AdminDashboardController {
             gmvTrendPercent = "100.00";
         }
 
-        // ================= 3. 獲取各門店今日營收明細 =================
+        // ================= 3. 獲取各門店今日營收明細 (保留，用於前端門店列表展示) =================
         List<StoreDailyReport> storeReports = storeReportRepo.findByReportDateWithStore(today);
 
         // ================= 4. 今日訂單量統計 =================
@@ -86,11 +91,14 @@ public class AdminDashboardController {
         long offlineOrders = orderRepo.countTodayOfflineOrders(startOfDay, endOfDay);
         long totalOrders = onlineOrders + offlineOrders;
 
-        // ================= 5. 今日出售申請統計 (按門店分組) =================
+        // ================= 5. 今日新增出售申請統計 =================
+        // 【核心修改】：總數直接從 DailyBusinessReport 獲取
+        int totalNewApps = (todayReport != null && todayReport.getNewSellApplications() != null)
+                ? todayReport.getNewSellApplications() : 0;
+
+        // 為了前端「查看門店明細」彈窗，依然構建 newAppsByStore 列表
         List<OfflineStore> allStores = offlineStoreRepository.findAll();
         List<Map<String, Object>> newAppsByStore = new ArrayList<>();
-        long totalNewApps = 0;
-
         for (OfflineStore store : allStores) {
             long count = sellApplicationRepository.countByCreatedAtTodayAndStoreId(
                     startOfDay, endOfDay, String.valueOf(store.getStoreId()));
@@ -104,9 +112,7 @@ public class AdminDashboardController {
             map.put("count", count);
 
             newAppsByStore.add(map);
-            totalNewApps += count;
         }
-        // 按數量降序排列，讓有申請的門店排在最前面
         newAppsByStore.sort((a, b) -> Long.compare((long)b.get("count"), (long)a.get("count")));
 
         // ================= 6. 待鑑定申請數 =================
@@ -120,7 +126,7 @@ public class AdminDashboardController {
                     String.valueOf(store.getStoreId())
             );
 
-            if (count <= 0) continue; // 待鑑定數量為 0 的門店跳過
+            if (count <= 0) continue;
 
             Map<String, Object> map = new HashMap<>();
             map.put("storeId", store.getStoreId());
@@ -132,30 +138,48 @@ public class AdminDashboardController {
         }
         pendingAppsByStore.sort((a, b) -> Long.compare((long)b.get("count"), (long)a.get("count")));
 
-        // ================= 7. 今日訂單渠道明細 (件數 = Σ order_item.quantity) =================
-        List<Object[]> rawStats = orderRepo.countTodayOrderItemsGroupedByChannel(startOfDay, endOfDay);
+
+        // ================= 7. 今日訂單渠道明細 (件數來源 = 每日業務報表) =================
+        // 【核心修改】：不再實時 JOIN order_item 統計，改讀報表字段，
+        // 線上看 DailyBusinessReport.onlineItemsSold，門店看 StoreDailyReport.storeItemsSold
         List<Map<String, Object>> orderDetailsByChannel = new ArrayList<>();
         long totalItemsSold = 0L;
         long totalPaidOrders = 0L;
 
-        if (rawStats != null) {
-            for (Object[] row : rawStats) {
-                String source = (String) row[0];
-                String storeName = (String) row[1];
-                long itemCount = row[2] != null ? ((Number) row[2]).longValue() : 0L;
-                long orderCount = row[3] != null ? ((Number) row[3]).longValue() : 0L;
+        // 1) 線上商城 —— 數據源：全平台每日報表
+        int onlineItemsSold = (todayReport != null && todayReport.getOnlineItemsSold() != null)
+                ? todayReport.getOnlineItemsSold() : 0;
+        long onlineOrderCount = (todayReport != null && todayReport.getOnlineOrders() != null)
+                ? todayReport.getOnlineOrders().longValue() : 0L;
+        if (onlineItemsSold > 0 || onlineOrderCount > 0) {
+            Map<String, Object> onlineMap = new HashMap<>();
+            onlineMap.put("channelName", "线上商城");
+            onlineMap.put("itemCount", (long) onlineItemsSold);
+            onlineMap.put("orderCount", onlineOrderCount);
+            orderDetailsByChannel.add(onlineMap);
+            totalItemsSold += onlineItemsSold;
+            totalPaidOrders += onlineOrderCount;
+        }
+
+            // 2) 線下門店 —— 數據源：門店每日報表 storeItemsSold / storeOrders
+        if (storeReports != null) {
+            for (StoreDailyReport report : storeReports) {
+                int itemsSold = (report.getStoreItemsSold() != null) ? report.getStoreItemsSold() : 0;
+                int orders    = (report.getStoreOrders()    != null) ? report.getStoreOrders()    : 0;
+                if (itemsSold <= 0 && orders <= 0) continue;   // 掛零門店跳過
 
                 Map<String, Object> map = new HashMap<>();
-                map.put("channelName", "ONLINE".equals(source) ? "线上商城" : (storeName != null ? storeName : "未知门店"));
-                map.put("itemCount", itemCount);
-                map.put("orderCount", orderCount);
+                map.put("channelName", report.getStore() != null ? report.getStore().getName() : "未知門店");
+                map.put("itemCount", (long) itemsSold);
+                map.put("orderCount", (long) orders);
                 orderDetailsByChannel.add(map);
 
-                totalItemsSold += itemCount;
-                totalPaidOrders += orderCount;
+                totalItemsSold += itemsSold;
+                totalPaidOrders += orders;
             }
         }
-        // 排序：线上商城第一，其餘按件數降序
+
+        // 排序：线上商城置頂，其餘按件數降序（與原邏輯一致）
         orderDetailsByChannel.sort((a, b) -> {
             if ("线上商城".equals(a.get("channelName"))) return -1;
             if ("线上商城".equals(b.get("channelName"))) return 1;
@@ -166,24 +190,18 @@ public class AdminDashboardController {
         List<Map<String, Object>> acquisitionCostDetailsByChannel = new ArrayList<>();
         BigDecimal totalAcqCostForModal = BigDecimal.ZERO;
 
-        // A. 線上收購成本
         if (onlineAcqCost.compareTo(BigDecimal.ZERO) > 0) {
             Map<String, Object> onlineMap = new HashMap<>();
             onlineMap.put("channelName", "線上總倉");
             onlineMap.put("acquisitionCost", onlineAcqCost);
-            onlineMap.put("orderCount", 0); // 收購訂單數（預留字段）
+            onlineMap.put("orderCount", 0);
             acquisitionCostDetailsByChannel.add(onlineMap);
             totalAcqCostForModal = totalAcqCostForModal.add(onlineAcqCost);
         }
 
-        // B. 線下門店收購成本
         if (storeReports != null) {
             for (StoreDailyReport report : storeReports) {
-                BigDecimal storeAcqCost = report.getStoreAcquisitionCost() != null
-                        ? report.getStoreAcquisitionCost()
-                        : BigDecimal.ZERO;
-
-                // 僅加入有收購成本的門店
+                BigDecimal storeAcqCost = report.getStoreAcquisitionCost() != null ? report.getStoreAcquisitionCost() : BigDecimal.ZERO;
                 if (storeAcqCost.compareTo(BigDecimal.ZERO) > 0) {
                     Map<String, Object> map = new HashMap<>();
                     map.put("channelName", report.getStore() != null ? report.getStore().getName() : "未知門店");
@@ -195,7 +213,6 @@ public class AdminDashboardController {
             }
         }
 
-        // 排序邏輯：線上總倉置頂，其餘按收購成本降序
         acquisitionCostDetailsByChannel.sort((a, b) -> {
             if ("線上總倉".equals(a.get("channelName"))) return -1;
             if ("線上總倉".equals(b.get("channelName"))) return 1;
@@ -205,8 +222,7 @@ public class AdminDashboardController {
         // ================= 8. 退款比率與門店退款明細 =================
         String refundRatio = "0.00";
         if (todayTotalGmv.compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal ratio = totalRefund.divide(todayTotalGmv, 4, RoundingMode.HALF_UP)
-                    .multiply(new BigDecimal("100"));
+            BigDecimal ratio = totalRefund.divide(todayTotalGmv, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
             refundRatio = ratio.setScale(2, RoundingMode.HALF_UP).toPlainString();
         }
 
@@ -232,47 +248,35 @@ public class AdminDashboardController {
                 }
             }
         }
-        refundDetailsByStore.sort((a, b) ->
-                ((BigDecimal) b.get("refundAmount")).compareTo((BigDecimal) a.get("refundAmount"))
-        );
+        refundDetailsByStore.sort((a, b) -> ((BigDecimal) b.get("refundAmount")).compareTo((BigDecimal) a.get("refundAmount")));
 
-        // ================= 9. 今日新增用戶數 (僅限 CUSTOMER) 與昨日漲跌幅 =================
-// 昨日區間：[昨天 00:00, 今天 00:00) —— 正好可以複用 startOfDay 作為結束點
-        LocalDateTime yesterdayStart = yesterday.atStartOfDay();
-        LocalDateTime yesterdayEnd   = startOfDay;
+        // ================= 9. 今日新增用戶數 與昨日漲跌幅 =================
+        // 【核心修改】：直接從 DailyBusinessReport 獲取，移除 userRepository 的查詢
+        int todayNewUsers = (todayReport != null && todayReport.getNewUsers() != null)
+                ? todayReport.getNewUsers() : 0;
+        int yesterdayNewUsers = (yesterdayReport != null && yesterdayReport.getNewUsers() != null)
+                ? yesterdayReport.getNewUsers() : 0;
 
-        long todayNewUsers    = userRepository.countNewUsersByRoleAndPeriod(
-                User.Role.CUSTOMER, startOfDay, endOfDay);
-        long yesterdayNewUsers = userRepository.countNewUsersByRoleAndPeriod(
-                User.Role.CUSTOMER, yesterdayStart, yesterdayEnd);
-
-// 漲跌幅計算（邏輯與 GMV 漲跌幅完全一致，帶正負號）
         String registrationConversionRate = "0.00";
         if (yesterdayNewUsers > 0) {
-            BigDecimal diff  = BigDecimal.valueOf(todayNewUsers - yesterdayNewUsers);
+            BigDecimal diff = BigDecimal.valueOf(todayNewUsers - yesterdayNewUsers);
             BigDecimal ratio = diff.divide(BigDecimal.valueOf(yesterdayNewUsers), 4, RoundingMode.HALF_UP);
-            registrationConversionRate = ratio.multiply(new BigDecimal("100"))
-                    .setScale(2, RoundingMode.HALF_UP).toPlainString();
-            // 例子：昨天 5 人、今天 3 人 → "-40.00"（下降）
-            // 例子：昨天 5 人、今天 8 人 → "60.00"（上升）
+            registrationConversionRate = ratio.multiply(new BigDecimal("100")).setScale(2, RoundingMode.HALF_UP).toPlainString();
         } else if (todayNewUsers > 0) {
-            // 昨天 0 人、今天有人 → 視為 +100%
             registrationConversionRate = "100.00";
         }
-// 兩者皆 0 → 保持 "0.00"
-
-        model.addAttribute("todayNewUsers", todayNewUsers);
-        model.addAttribute("registrationConversionRate", registrationConversionRate);
 
         // ================= 10. 統一傳遞數據到前端 (Model) =================
-
         // 10.1 營收與利潤核心指標
         model.addAttribute("todayTotalGmv", todayTotalGmv);
         model.addAttribute("todayGrossProfit", todayGrossProfit);
         model.addAttribute("isGrossProfitNegative", isGrossProfitNegative);
         model.addAttribute("gmvTrendPercent", gmvTrendPercent);
+
+        // 前端模板需要的線上/線下拆分數據
         model.addAttribute("onlineGmvToday", onlineGmv);
         model.addAttribute("offlineGmvToday", offlineGmv);
+
         model.addAttribute("storeReports", storeReports);
         model.addAttribute("todayRefundAmount", totalRefund);
         model.addAttribute("refundRatio", refundRatio);
@@ -303,10 +307,174 @@ public class AdminDashboardController {
         model.addAttribute("pendingAppraisals", pendingAppraisals);
         model.addAttribute("pendingAppsByStore", pendingAppsByStore);
 
-        // 10.5 收購成本明細 Modal 數據 (新增)
+        // 10.5 收購成本明細 Modal 數據
         model.addAttribute("acquisitionCostDetailsByChannel", acquisitionCostDetailsByChannel);
         model.addAttribute("totalAcqCostForModal", totalAcqCostForModal);
 
+        // 10.6 新增用戶數數據
+        model.addAttribute("todayNewUsers", todayNewUsers);
+        model.addAttribute("registrationConversionRate", registrationConversionRate);
+
         return "admin/admin-dashboard";
+    }
+
+    /**
+     * API: 獲取營收圖表數據（支持對比模式 + 單線模式）
+     */
+    @GetMapping("/api/dashboard/revenue-comparison")
+    @ResponseBody
+    public ResponseEntity<?> getRevenueComparison(
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate endDate,
+            @org.springframework.web.bind.annotation.RequestParam String mode,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId1,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId2
+    ) {
+        // 1. 連續日期序列
+        List<LocalDate> dateList = new ArrayList<>();
+        for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) dateList.add(d);
+        List<String> dateLabels = dateList.stream().map(LocalDate::toString).toList();
+
+        List<Map<String, Object>> seriesList = new ArrayList<>();
+
+        try {
+            switch (mode) {
+                // ===== 對比模式（雙線）=====
+                case "ONLINE_VS_OFFLINE": {
+                    Map<LocalDate, Object[]> m = mapByDate(dailyReportRepo.findDailyRevenueBetween(startDate, endDate));
+                    seriesList.add(buildSeries("線上總倉", dateList, colMap(m, 1)));
+                    seriesList.add(buildSeries("線下門店 (合計)", dateList, colMap(m, 2)));
+                    break;
+                }
+                case "ONLINE_VS_STORE": {
+                    if (storeId1 == null) return badStore();
+                    Map<LocalDate, Object[]> m = mapByDate(dailyReportRepo.findDailyRevenueBetween(startDate, endDate));
+                    Map<LocalDate, BigDecimal> s1 = colMap(mapByDate(storeReportRepo.findStoreDailyRevenueBetween(storeId1, startDate, endDate)), 1);
+                    seriesList.add(buildSeries("線上總倉", dateList, colMap(m, 1)));
+                    seriesList.add(buildSeries(storeName(storeId1), dateList, s1));
+                    break;
+                }
+                case "STORE_VS_STORE": {
+                    if (storeId1 == null || storeId2 == null) return badStore();
+                    Map<LocalDate, BigDecimal> s1 = colMap(mapByDate(storeReportRepo.findStoreDailyRevenueBetween(storeId1, startDate, endDate)), 1);
+                    Map<LocalDate, BigDecimal> s2 = colMap(mapByDate(storeReportRepo.findStoreDailyRevenueBetween(storeId2, startDate, endDate)), 1);
+                    seriesList.add(buildSeries(storeName(storeId1), dateList, s1));
+                    seriesList.add(buildSeries(storeName(storeId2), dateList, s2));
+                    break;
+                }
+
+                // ===== 單線模式（非對比）=====
+                case "ONLINE_ONLY": {
+                    Map<LocalDate, Object[]> m = mapByDate(dailyReportRepo.findDailyRevenueBetween(startDate, endDate));
+                    seriesList.add(buildSeries("線上總倉", dateList, colMap(m, 1)));
+                    break;
+                }
+                case "OFFLINE_ONLY": {
+                    Map<LocalDate, Object[]> m = mapByDate(dailyReportRepo.findDailyRevenueBetween(startDate, endDate));
+                    seriesList.add(buildSeries("線下門店 (合計)", dateList, colMap(m, 2)));
+                    break;
+                }
+                case "STORE_ONLY": {
+                    if (storeId1 == null) return badStore();
+                    Map<LocalDate, BigDecimal> s1 = colMap(mapByDate(storeReportRepo.findStoreDailyRevenueBetween(storeId1, startDate, endDate)), 1);
+                    seriesList.add(buildSeries(storeName(storeId1), dateList, s1));
+                    break;
+                }
+                default:
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "未知的對比模式: " + mode));
+            }
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("dates", dateLabels);
+        response.put("series", seriesList);   // ★ 動態數組，單線=1個元素，對比=2個
+        return ResponseEntity.ok(response);
+    }
+
+    // ===== private helpers（加在 Controller 類內）=====
+    private Map<LocalDate, Object[]> mapByDate(List<Object[]> rows) {
+        Map<LocalDate, Object[]> map = new HashMap<>();
+        for (Object[] row : rows) map.put((LocalDate) row[0], row);
+        return map;
+    }
+    private Map<LocalDate, BigDecimal> colMap(Map<LocalDate, Object[]> rows, int col) {
+        Map<LocalDate, BigDecimal> map = new HashMap<>();
+        rows.forEach((d, row) -> map.put(d, row[col] != null ? (BigDecimal) row[col] : BigDecimal.ZERO));
+        return map;
+    }
+    private Map<String, Object> buildSeries(String name, List<LocalDate> dates, Map<LocalDate, BigDecimal> valMap) {
+        List<BigDecimal> data = new ArrayList<>();
+        for (LocalDate d : dates) data.add(valMap.getOrDefault(d, BigDecimal.ZERO));
+        Map<String, Object> s = new HashMap<>();
+        s.put("name", name);
+        s.put("data", data);
+        return s;
+    }
+    private String storeName(Long id) {
+        return offlineStoreRepository.findById(id).map(OfflineStore::getName).orElse("指定門店");
+    }
+    private ResponseEntity<?> badStore() {
+        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請選擇有效的門店"));
+    }
+
+    /**
+     * API: 獲取出售申請趨勢圖表數據 (折線圖)
+     * 路徑：/admin/api/dashboard/sell-applications-trend
+     */
+    @GetMapping("/api/dashboard/sell-applications-trend")
+    @ResponseBody
+    public ResponseEntity<?> getSellApplicationsTrend(
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate endDate
+    ) {
+        // 1. 參數校驗
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效，請選擇正確的開始與結束日期"));
+        }
+
+        try {
+            // 2. 查詢數據庫
+            List<Object[]> rawData = dailyReportRepo.findDailySellApplicationsBetween(startDate, endDate);
+
+            // 將查詢結果轉為 Map 方便快速查找 (日期 -> 數量)
+            Map<LocalDate, Integer> dataMap = new HashMap<>();
+            for (Object[] row : rawData) {
+                LocalDate date = (LocalDate) row[0];
+                Integer count = (Integer) row[1];
+                // 防 Null 保護
+                dataMap.put(date, count != null ? count : 0);
+            }
+
+            // 3. 生成連續日期序列 (核心：補全缺失的日期，確保圖表 X 軸連續)
+            List<String> dates = new ArrayList<>();
+            List<Integer> applicationCounts = new ArrayList<>();
+
+            LocalDate curr = startDate;
+            while (!curr.isAfter(endDate)) {
+                dates.add(curr.toString()); // 格式: "2026-11-03"
+                // 如果數據庫沒有這天的記錄，默認補 0
+                applicationCounts.add(dataMap.getOrDefault(curr, 0));
+                curr = curr.plusDays(1);
+            }
+
+            // 4. 構建響應 JSON
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("dates", dates);
+            response.put("applicationCounts", applicationCounts);
+
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
+        }
     }
 }

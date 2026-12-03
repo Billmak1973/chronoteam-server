@@ -1744,7 +1744,7 @@
         // 簡寫引用 (內部使用更方便)
         const CTO = window.ChronoTeamOrders;
         // ==========================================
-        // 【新增】全局变量：存储当前要取消的售后申请信息
+        // 全局变量：存储当前要取消的售后申请信息
         // ==========================================
         let currentCancelInfo = {
             requestId: null,
@@ -1764,7 +1764,7 @@
             CTO.currentTab = tabName;
             CTO.currentPage = 1;
 
-            // 【新增】控制篩選區域的顯示
+            // 控制篩選區域的顯示
             const filterToggle = document.getElementById('filter-toggle-container');
             const filterSection = document.getElementById('paid-filter-section');
 
@@ -1915,36 +1915,26 @@
 
         // 清除篩選
         window.clearFilters = function () {
-            // 清除售後篩選表單的值
             document.getElementById('filterRequestType').value = '';
             document.getElementById('filterRequestStatus').value = '';
             document.getElementById('filterProductName').value = '';
-
-            // 清除貨物狀態篩選表單的值（如果有）
             const orderStatusSelect = document.getElementById('filterOrderStatus');
-            if (orderStatusSelect) {
-                orderStatusSelect.value = '';
-            }
+            if (orderStatusSelect) orderStatusSelect.value = '';
 
-            // 重置全局篩選對象（包含所有篩選條件）
-            CTO.currentFilters = {
-                requestType: '',
-                requestStatus: '',
-                productName: '',
-                orderStatus: ''  // 確保 orderStatus 也被清除
-            };
-
+            CTO.currentFilters = {requestType: '', requestStatus: '', productName: '', orderStatus: ''};
             CTO.currentPage = 1;
 
-            // 重置時立刻強制隱藏所有統計區塊
             const statsDiv = document.getElementById('filterStats');
             if (statsDiv) statsDiv.style.display = 'none';
-
             const orderStatusStatsDiv = document.getElementById('orderStatusFilterStats');
             if (orderStatusStatsDiv) orderStatusStatsDiv.style.display = 'none';
 
-            // 重新加載訂單列表
-            loadOrders('paid', 1);
+            // 只有當前就在「已支付」Tab 時才重新加載；
+            // 從 switchTab 調用時（currentTab 已被改成 unpaid/pending-offline）直接跳過，
+            // 後面的 loadOrders(tabName, 1) 自然會加載正確數據。
+            if (CTO.currentTab === 'paid') {
+                loadOrders('paid', 1);
+            }
         };
 
         window.closeFilterSection = function () {

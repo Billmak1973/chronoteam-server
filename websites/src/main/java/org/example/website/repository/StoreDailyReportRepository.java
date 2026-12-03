@@ -19,9 +19,6 @@ public interface StoreDailyReportRepository extends JpaRepository<StoreDailyRepo
      */
     Optional<StoreDailyReport> findByStore_StoreIdAndReportDate(Long storeId, LocalDate reportDate);
 
-    @Query("SELECT COALESCE(SUM(s.storeGmv),0) FROM StoreDailyReport s WHERE s.reportDate =:date")
-    BigDecimal sumStoreGmvByDate(@Param("date") LocalDate date);
-
     /**
      * 查詢指定日期的所有門店報表，並預加載 OfflineStore 實體以獲取 name
      * 使用 LEFT JOIN FETCH 防止 N+1 查詢問題
@@ -30,11 +27,10 @@ public interface StoreDailyReportRepository extends JpaRepository<StoreDailyRepo
     @Query("SELECT s FROM StoreDailyReport s LEFT JOIN FETCH s.store WHERE s.reportDate =:date ORDER BY s.storeGmv DESC")
     List<StoreDailyReport>findByReportDateWithStore(@Param("date") LocalDate date);
 
-    // 聚合所有門店的退款金額
-    @Query("SELECT COALESCE(SUM(s.storeRefundAmount), 0) FROM StoreDailyReport s WHERE s.reportDate = :date")
-    BigDecimal sumStoreRefundAmountByDate(@Param("date") LocalDate date);
 
-    // 聚合所有門店的收購成本
-    @Query("SELECT COALESCE(SUM(s.storeAcquisitionCost), 0) FROM StoreDailyReport s WHERE s.reportDate = :date")
-    BigDecimal sumStoreAcquisitionCostByDate(@Param("date") LocalDate date);
+    /**
+     * 查詢指定門店在指定日期範圍內的每日營收總和
+     */
+    @Query("SELECT s.reportDate, SUM(s.storeGmv) FROM StoreDailyReport s WHERE s.store.storeId = :storeId AND s.reportDate BETWEEN :startDate AND :endDate GROUP BY s.reportDate ORDER BY s.reportDate ASC")
+    List<Object[]> findStoreDailyRevenueBetween(@Param("storeId") Long storeId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 }

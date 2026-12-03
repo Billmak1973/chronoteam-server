@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -58,4 +59,15 @@ public interface DailyBusinessReportRepository extends JpaRepository<DailyBusine
      * @return 包含該日期報表記錄的 {@link Optional}，若無記錄則返回 {@link Optional#empty()}
      */
     Optional<DailyBusinessReport> findByReportDate(LocalDate reportDate);
+
+    /**
+     * 查詢指定日期範圍內的每日線上與線下營收
+     */
+    @Query("SELECT d.reportDate, d.onlineGmv, d.offlineGmv FROM DailyBusinessReport d WHERE d.reportDate BETWEEN :startDate AND :endDate ORDER BY d.reportDate ASC")
+    List<Object[]> findDailyRevenueBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    // 【新增】查詢指定日期範圍內的「新增出售申請數」
+    // 返回 Object[] 數組：[0] 是日期 (LocalDate), [1] 是數量 (Integer)
+    @Query("SELECT d.reportDate, d.newSellApplications FROM DailyBusinessReport d WHERE d.reportDate BETWEEN :start AND :end ORDER BY d.reportDate ASC")
+    List<Object[]> findDailySellApplicationsBetween(@Param("start") LocalDate start, @Param("end") LocalDate end);
 }
