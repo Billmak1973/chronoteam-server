@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Controller
 @RequestMapping("/admin")
@@ -422,53 +423,99 @@ public class AdminDashboardController {
         return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請選擇有效的門店"));
     }
 
-    /**
-     * API: 獲取出售申請趨勢圖表數據 (折線圖)
-     * 路徑：/admin/api/dashboard/sell-applications-trend
-     */
     @GetMapping("/api/dashboard/sell-applications-trend")
     @ResponseBody
     public ResponseEntity<?> getSellApplicationsTrend(
             @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
             @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
             @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
-            @org.springframework.web.bind.annotation.RequestParam LocalDate endDate
+            @org.springframework.web.bind.annotation.RequestParam LocalDate endDate,
+            // 收前端傳來的門店 ID 列表 (可選)
+            @org.springframework.web.bind.annotation.RequestParam(required = false) List<Long> storeIds
     ) {
-        // 1. 參數校驗
         if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效，請選擇正確的開始與結束日期"));
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
         }
 
         try {
-            // 2. 查詢數據庫
-            List<Object[]> rawData = dailyReportRepo.findDailySellApplicationsBetween(startDate, endDate);
-
-            // 將查詢結果轉為 Map 方便快速查找 (日期 -> 數量)
-            Map<LocalDate, Integer> dataMap = new HashMap<>();
-            for (Object[] row : rawData) {
-                LocalDate date = (LocalDate) row[0];
-                Integer count = (Integer) row[1];
-                // 防 Null 保護
-                dataMap.put(date, count != null ? count : 0);
-            }
-
-            // 3. 生成連續日期序列 (核心：補全缺失的日期，確保圖表 X 軸連續)
+            // 1. 生成連續日期序列 (X 軸)
             List<String> dates = new ArrayList<>();
-            List<Integer> applicationCounts = new ArrayList<>();
-
             LocalDate curr = startDate;
             while (!curr.isAfter(endDate)) {
-                dates.add(curr.toString()); // 格式: "2026-11-03"
-                // 如果數據庫沒有這天的記錄，默認補 0
-                applicationCounts.add(dataMap.getOrDefault(curr, 0));
+                dates.add(curr.toString());
                 curr = curr.plusDays(1);
             }
 
-            // 4. 構建響應 JSON
+            List<Map<String, Object>> seriesList = new ArrayList<>();
+
+            // ==========================================
+            // Series 1: 全平台總計 (基準線)
+            // ==========================================
+            List<Object[]> rawData = dailyReportRepo.findDailySellApplicationsBetween(startDate, endDate);
+            Map<LocalDate, Integer> globalDataMap = new HashMap<>();
+            for (Object[] row : rawData) {
+                globalDataMap.put((LocalDate) row[0], (Integer) row[1]);
+            }
+            List<Integer> globalCounts = new ArrayList<>();
+            for (String d : dates) {
+                globalCounts.add(globalDataMap.getOrDefault(LocalDate.parse(d), 0));
+            }
+
+            Map<String, Object> globalSeries = new HashMap<>();
+            globalSeries.put("name", "全平台總計");
+            globalSeries.put("data", globalCounts);
+            globalSeries.put("type", "total"); // 標記為總計，前端用於特殊樣式
+            seriesList.add(globalSeries);
+
+            // ==========================================
+            // Series 2+: 指定門店對比 (如果前端傳了 storeIds)
+            // ==========================================
+            if (storeIds != null && !storeIds.isEmpty()) {
+                // 將 Long 轉為 String (因為 SellApplication.storeId 是 String 類型)
+                List<String> strStoreIds = storeIds.stream().map(String::valueOf).collect(Collectors.toList());
+
+                // 查詢數據庫 (注意結束時間要 +1 天)
+                LocalDateTime startDt = startDate.atStartOfDay();
+                LocalDateTime endDt = endDate.plusDays(1).atStartOfDay();
+
+                List<Object[]> storeRawData = sellApplicationRepository.findDailyCountsByStoreIds(strStoreIds, startDt, endDt);
+
+                // 構建 Map: storeId -> (date -> count)
+                Map<String, Map<LocalDate, Integer>> storeDataMap = new HashMap<>();
+                for (Object[] row : storeRawData) {
+                    String sId = (String) row[0];
+                    LocalDate date = (LocalDate) row[1];
+                    Long count = (Long) row[2];
+                    storeDataMap.computeIfAbsent(sId, k -> new HashMap<>()).put(date, count.intValue());
+                }
+
+                // 遍歷選中的門店，生成 Series
+                for (Long sId : storeIds) {
+                    String sIdStr = String.valueOf(sId);
+                    // 獲取門店名稱
+                    String storeName = offlineStoreRepository.findById(sId)
+                            .map(OfflineStore::getName)
+                            .orElse("未知門店 (ID:" + sIdStr + ")");
+
+                    Map<LocalDate, Integer> sMap = storeDataMap.getOrDefault(sIdStr, new HashMap<>());
+                    List<Integer> sCounts = new ArrayList<>();
+                    for (String d : dates) {
+                        sCounts.add(sMap.getOrDefault(LocalDate.parse(d), 0));
+                    }
+
+                    Map<String, Object> storeSeries = new HashMap<>();
+                    storeSeries.put("name", storeName);
+                    storeSeries.put("data", sCounts);
+                    storeSeries.put("type", "store");
+                    seriesList.add(storeSeries);
+                }
+            }
+
+            // 4. 構建響應
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);
             response.put("dates", dates);
-            response.put("applicationCounts", applicationCounts);
+            response.put("series", seriesList); // 返回數組
 
             return ResponseEntity.ok(response);
 
@@ -476,5 +523,120 @@ public class AdminDashboardController {
             e.printStackTrace();
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
         }
+    }
+
+    /**
+     * API: 獲取訂單量趨勢圖表數據 (雙軸圖：訂單數 vs 出售件數，支持對比模式)
+     * 路徑：/admin/api/dashboard/order-trend
+     */
+    @GetMapping("/api/dashboard/order-trend")
+    @ResponseBody
+    public ResponseEntity<?> getOrderTrend(
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate endDate,
+            @org.springframework.web.bind.annotation.RequestParam String mode, // 對比模式
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId1,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId2
+    ) {
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
+        }
+
+        // 1. 連續日期序列
+        List<LocalDate> dateList = new ArrayList<>();
+        for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) dateList.add(d);
+        List<String> dates = dateList.stream().map(LocalDate::toString).toList();
+
+        // 2. 預先載入全平台日報表 (線上/線下合計共用)
+        Map<LocalDate, DailyBusinessReport> dailyMap = new HashMap<>();
+        boolean needDaily = !"STORE_VS_STORE".equals(mode) && !"STORE_ONLY".equals(mode);
+        if (needDaily) {
+            dailyMap = dailyReportRepo.findByReportDateBetween(startDate, endDate).stream()
+                    .collect(Collectors.toMap(DailyBusinessReport::getReportDate, r -> r));
+        }
+
+        List<Map<String, Object>> seriesList = new ArrayList<>();
+
+        try {
+            switch (mode) {
+                case "ONLINE_VS_OFFLINE":
+                    seriesList.add(buildDailySeries("線上總倉", dateList, dailyMap, true));
+                    seriesList.add(buildDailySeries("線下門店 (合計)", dateList, dailyMap, false));
+                    break;
+                case "ONLINE_VS_STORE":
+                    if (storeId1 == null) return badStore();
+                    seriesList.add(buildDailySeries("線上總倉", dateList, dailyMap, true));
+                    seriesList.add(buildStoreSeries(storeName(storeId1), storeId1, dateList, startDate, endDate));
+                    break;
+                case "STORE_VS_STORE":
+                    if (storeId1 == null || storeId2 == null) return badStore();
+                    seriesList.add(buildStoreSeries(storeName(storeId1), storeId1, dateList, startDate, endDate));
+                    seriesList.add(buildStoreSeries(storeName(storeId2), storeId2, dateList, startDate, endDate));
+                    break;
+                case "ONLINE_ONLY":
+                    seriesList.add(buildDailySeries("線上總倉", dateList, dailyMap, true));
+                    break;
+                case "OFFLINE_ONLY":
+                    seriesList.add(buildDailySeries("線下門店 (合計)", dateList, dailyMap, false));
+                    break;
+                case "STORE_ONLY":
+                    if (storeId1 == null) return badStore();
+                    seriesList.add(buildStoreSeries(storeName(storeId1), storeId1, dateList, startDate, endDate));
+                    break;
+                default:
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "未知的對比模式: " + mode));
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("dates", dates);
+        response.put("series", seriesList); // 每個元素: {name, orderCounts, itemCounts}
+        return ResponseEntity.ok(response);
+    }
+
+    // ===== 私有 helper =====
+    private Map<String, Object> buildDailySeries(String name, List<LocalDate> dates,
+                                                 Map<LocalDate, DailyBusinessReport> dailyMap, boolean isOnline) {
+        List<Integer> orderCounts = new ArrayList<>();
+        List<Integer> itemCounts = new ArrayList<>();
+        for (LocalDate d : dates) {
+            DailyBusinessReport r = dailyMap.getOrDefault(d, new DailyBusinessReport());
+            Integer o = isOnline ? r.getOnlineOrders() : r.getOfflineOrders();
+            Integer i = isOnline ? r.getOnlineItemsSold() : r.getOfflineItemsSold();
+            orderCounts.add(o != null ? o : 0);
+            itemCounts.add(i != null ? i : 0);
+        }
+        Map<String, Object> s = new HashMap<>();
+        s.put("name", name);
+        s.put("orderCounts", orderCounts);
+        s.put("itemCounts", itemCounts);
+        return s;
+    }
+
+    private Map<String, Object> buildStoreSeries(String name, Long storeId, List<LocalDate> dates,
+                                                 LocalDate start, LocalDate end) {
+        Map<LocalDate, StoreDailyReport> map = storeReportRepo
+                .findByStore_StoreIdAndReportDateBetween(storeId, start, end).stream()
+                .collect(Collectors.toMap(StoreDailyReport::getReportDate, r -> r));
+        List<Integer> orderCounts = new ArrayList<>();
+        List<Integer> itemCounts = new ArrayList<>();
+        for (LocalDate d : dates) {
+            StoreDailyReport r = map.getOrDefault(d, new StoreDailyReport());
+            Integer o = r.getStoreOrders();
+            Integer i = r.getStoreItemsSold();
+            orderCounts.add(o != null ? o : 0);
+            itemCounts.add(i != null ? i : 0);
+        }
+        Map<String, Object> s = new HashMap<>();
+        s.put("name", name);
+        s.put("orderCounts", orderCounts);
+        s.put("itemCounts", itemCounts);
+        return s;
     }
 }

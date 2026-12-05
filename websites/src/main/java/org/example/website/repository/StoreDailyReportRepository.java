@@ -2,6 +2,7 @@ package org.example.website.repository;
 
 import org.example.website.entity.StoreDailyReport;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -33,4 +34,11 @@ public interface StoreDailyReportRepository extends JpaRepository<StoreDailyRepo
      */
     @Query("SELECT s.reportDate, SUM(s.storeGmv) FROM StoreDailyReport s WHERE s.store.storeId = :storeId AND s.reportDate BETWEEN :startDate AND :endDate GROUP BY s.reportDate ORDER BY s.reportDate ASC")
     List<Object[]> findStoreDailyRevenueBetween(@Param("storeId") Long storeId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    // 獲取指定門店在指定日期範圍內的每日業務報表
+    List<StoreDailyReport> findByStore_StoreIdAndReportDateBetween(Long storeId, LocalDate startDate, LocalDate endDate);
+
+    @Modifying
+    @Query("UPDATE StoreDailyReport s SET s.storeNewSellApplications = s.storeNewSellApplications + 1 WHERE s.store.storeId = :storeId AND s.reportDate = :reportDate")
+    int incrementStoreNewSellApplications(@Param("storeId") Long storeId, @Param("reportDate") LocalDate reportDate);
 }

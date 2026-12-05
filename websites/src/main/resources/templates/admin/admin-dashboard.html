@@ -650,6 +650,9 @@
                             onclick="switchChartPanel('applications')">
                             <i class="fas fa-chart-line"></i> 出售申請趨勢分析
                         </button>
+                        <button type="button" class="chart-tab-btn" data-chart-panel="orders" onclick="switchChartPanel('orders')">
+                            <i class="fas fa-shopping-cart"></i> 訂單量趨勢分析
+                        </button>
                         <!-- 🌟 以後新增圖表，在這裡加按鈕即可，例如：
                         <button type="button" class="chart-tab-btn" data-chart-panel="brand"
                                 onclick="switchChartPanel('brand')">
@@ -717,36 +720,90 @@
                         <div id="revenueChartContainer" style="width: 100%; height: 450px;"></div>
                     </div>
 
-                    <!-- ==================== 圖表面板 2：出售申請趨勢分析 (折線圖) ==================== -->
+                    <!-- ==================== 圖表面板 2：出售申請趨勢分析 (多門店對比版) ==================== -->
                     <div id="chartPanel-applications" class="chart-panel" data-chart-panel="applications">
-                        <h4
-                            style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
-                            <i class="fas fa-chart-line" style="color: var(--gold);"></i> 每日新增出售申請趨勢 (折線圖)
+                        <h4 style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-chart-line" style="color: var(--gold);"></i> 出售申請趨勢分析 (支持多門店對比)
                         </h4>
 
                         <!-- 篩選控制面板 -->
-                        <div
-                            style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
+                        <div style="display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
+
+                            <!-- 左側：日期選擇 -->
+                            <div style="display: flex; gap: 1rem; align-items: flex-end;">
+                                <div>
+                                    <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
+                                    <input type="date" id="appStartDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                </div>
+                                <div>
+                                    <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
+                                    <input type="date" id="appEndDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                </div>
+                            </div>
+
+                            <!-- 右側：門店多選區 (核心新增) -->
+                            <div style="flex: 1; min-width: 300px;">
+                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.5rem; font-weight: 600;">
+                                    <i class="fas fa-store" style="color: var(--gold);"></i> 選擇對比門店 (可多選，不勾選則僅顯示全平台)
+                                </label>
+                                <!-- 這裡由 JS 動態填充 Checkbox -->
+                                <div id="appStoreCheckboxes" style="display: flex; flex-wrap: wrap; gap: 0.8rem; max-height: 120px; overflow-y: auto; padding: 0.5rem; background: white; border: 1px solid #e9ecef; border-radius: 6px;">
+                                    <span style="color: #adb5bd; font-size: 0.85rem;">加載門店列表中...</span>
+                                </div>
+                            </div>
+
+                            <!-- 按鈕 -->
+                            <div style="align-self: flex-end;">
+                                <button onclick="loadApplicationsChart()" class="btn btn-primary" style="padding: 0.6rem 1.5rem; height: 42px;">
+                                    <i class="fas fa-sync-alt"></i> 生成圖表
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- ECharts 圖表容器 (加高一點以容納 Legend) -->
+                        <div id="applicationsChartContainer" style="width: 100%; height: 500px;"></div>
+                    </div>
+
+                    <!-- ==================== 圖表面板 3：訂單量趨勢分析 (雙軸圖) ==================== -->
+                    <div id="chartPanel-orders" class="chart-panel" data-chart-panel="orders">
+                        <h4 style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-shopping-cart" style="color: var(--gold);"></i> 訂單量趨勢分析 (雙軸對比圖)
+                        </h4>
+
+                        <div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
                             <div>
-                                <label
-                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
-                                <input type="date" id="appStartDate" class="form-control"
-                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
+                                <input type="date" id="orderStartDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                             </div>
                             <div>
-                                <label
-                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
-                                <input type="date" id="appEndDate" class="form-control"
-                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
+                                <input type="date" id="orderEndDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                             </div>
-                            <button onclick="loadApplicationsChart()" class="btn btn-primary"
-                                style="padding: 0.5rem 1.5rem; height: 38px;">
+                            <div>
+                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
+                                <select id="orderCompareMode" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 200px;" onchange="toggleOrderStoreSelectors()">
+                                    <option value="ONLINE_VS_OFFLINE">線上總倉 vs 線下門店(合計)</option>
+                                    <option value="ONLINE_VS_STORE">線上總倉 vs 指定門店</option>
+                                    <option value="STORE_VS_STORE">指定門店 vs 指定門店</option>
+                                    <option value="ONLINE_ONLY">僅線上總倉</option>
+                                    <option value="OFFLINE_ONLY">僅線下門店(合計)</option>
+                                    <option value="STORE_ONLY">僅指定門店</option>
+                                </select>
+                            </div>
+                            <div id="orderStore1Selector" style="display: none;">
+                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">門店 A</label>
+                                <select id="orderStoreId1" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;"></select>
+                            </div>
+                            <div id="orderStore2Selector" style="display: none;">
+                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">門店 B</label>
+                                <select id="orderStoreId2" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;"></select>
+                            </div>
+                            <button onclick="loadOrderChart()" class="btn btn-primary" style="padding: 0.5rem 1.5rem; height: 38px;">
                                 <i class="fas fa-sync-alt"></i> 生成圖表
                             </button>
                         </div>
 
-                        <!-- ECharts 圖表容器 -->
-                        <div id="applicationsChartContainer" style="width: 100%; height: 450px;"></div>
+                        <div id="orderChartContainer" style="width: 100%; height: 450px;"></div>
                     </div>
                 </div>
             </div>
@@ -925,7 +982,6 @@
         </div>
     </div>
 
-    <!-- ==================== 今日訂單出售明細 Modal ==================== -->
     <!-- ==================== 今日訂單出售明細 Modal (三列版：渠道 / 訂單數 / 出售件數) ==================== -->
     <div id="orderDetailsModal" class="custom-modal-overlay" style="display: none; z-index: 9999;">
         <div class="custom-modal-box" style="max-width: 560px; max-height: 80vh; overflow-y: auto; text-align: left;">
@@ -1372,6 +1428,11 @@
             applications: {
                 loader: () => loadApplicationsChart(),
                 containerId: 'applicationsChartContainer'
+            },
+            // 訂單量圖表面板配置
+            orders: {
+                loader: () => loadOrderChart(),
+                containerId: 'orderChartContainer'
             }
             // 未來擴展示例：
             // brand: { loader: () => loadBrandChart(), containerId: 'brandChartContainer' }
@@ -1432,10 +1493,38 @@
                         `<option value="${store.storeId}">${store.name}</option>`
                     ).join('');
 
-                    const select1 = document.getElementById('chartStoreId1');
-                    const select2 = document.getElementById('chartStoreId2');
-                    if (select1) select1.innerHTML = optionsHtml;
-                    if (select2) select2.innerHTML = optionsHtml;
+                    // 1. 填充營收與訂單面板的下拉框 (保持原有邏輯)
+                    const targetIds = [
+                        'chartStoreId1', 'chartStoreId2',   // 營收面板
+                        'orderStoreId1', 'orderStoreId2'    // 訂單量面板
+                    ];
+
+                    let filledCount = 0;
+                    targetIds.forEach(id => {
+                        const sel = document.getElementById(id);
+                        if (sel) {
+                            sel.innerHTML = optionsHtml;
+                            filledCount++;
+                        } else {
+                            console.warn('⚠️ 找不到門店下拉框元素，ID =', id);
+                        }
+                    });
+                    console.log(`✅ 門店列表已填充 ${filledCount}/${targetIds.length} 個下拉框，共 ${result.data.length} 家門店`);
+
+                    // 2. 【新增】渲染出售申請面板的 Checkbox
+                    const checkboxContainer = document.getElementById('appStoreCheckboxes');
+                    if (checkboxContainer && result.data.length > 0) {
+                        let html = '';
+                        result.data.forEach(store => {
+                            html += `
+                        <label style="display: flex; align-items: center; gap: 0.3rem; cursor: pointer; font-size: 0.9rem; background: #f8f9fa; padding: 0.3rem 0.6rem; border-radius: 4px; border: 1px solid #e9ecef; margin-right: 0.5rem; margin-bottom: 0.5rem;">
+                            <input type="checkbox" class="app-store-cb" value="${store.storeId}" style="accent-color: var(--gold); width: 16px; height: 16px;">
+                            <span>${store.name}</span>
+                        </label>
+                    `;
+                        });
+                        checkboxContainer.innerHTML = html;
+                    }
                 }
             } catch (error) {
                 console.error('加載門店列表失敗:', error);
@@ -1677,8 +1766,18 @@
                 return;
             }
 
-            // 構造請求 URL (請根據你的實際後端 API 路徑修改)
-            const url = `/admin/api/dashboard/sell-applications-trend?startDate=${startDate}&endDate=${endDate}`;
+            // 【新增】收集勾選的門店 ID
+            const checkboxes = document.querySelectorAll('.app-store-cb:checked');
+            const storeIds = Array.from(checkboxes).map(cb => cb.value);
+
+            // 構造請求 URL
+            let url = `/admin/api/dashboard/sell-applications-trend?startDate=${startDate}&endDate=${endDate}`;
+            if (storeIds.length > 0) {
+                // 拼接多個 storeIds 參數: &storeIds=1&storeIds=2
+                storeIds.forEach(id => {
+                    url += `&storeIds=${id}`;
+                });
+            }
 
             try {
                 const res = await fetch(url);
@@ -1717,8 +1816,8 @@
             // 計算初始可見範圍 (與營收圖表邏輯一致)
             const totalDays = data.dates.length;
             const containerWidth = chartDom.clientWidth;
-            const pointGapPx = 40; // 每個數據點佔用的像素寬度 (折線圖點間距)
-            const reservePx = 80;  // 預留邊距
+            const pointGapPx = 50; // 多條線時間距稍微大點
+            const reservePx = 80;
             let visibleCount = Math.floor((containerWidth - reservePx) / pointGapPx);
             visibleCount = Math.max(7, Math.min(visibleCount, totalDays)); // 最少顯示 7 天
 
@@ -1726,102 +1825,359 @@
             const endValue = totalDays - 1;
             const needScroll = totalDays > visibleCount;
 
+            // 【核心】多條線的調色板
+            // 第一條是全平台(金色)，後面是門店(藍、紫、綠、橙...)
+            const LINE_COLORS = [
+                { color: '#d4af37', width: 4, shadow: true }, // 全平台：金色、粗線、帶陰影
+                { color: '#17a2b8', width: 2 }, // 門店 1：青色
+                { color: '#6f42c1', width: 2 }, // 門店 2：紫色
+                { color: '#28a745', width: 2 }, // 門店 3：綠色
+                { color: '#fd7e14', width: 2 }, // 門店 4：橙色
+                { color: '#dc3545', width: 2 }, // 門店 5：紅色
+                { color: '#20c997', width: 2 }, // 門店 6： teal
+                { color: '#6610f2', width: 2 }, // 門店 7： indigo
+            ];
+
+            // 【核心】動態生成 series 數組
+            const seriesArr = data.series.map((s, idx) => {
+                const style = LINE_COLORS[idx % LINE_COLORS.length];
+                const isTotal = s.type === 'total';
+
+                return {
+                    name: s.name,
+                    type: 'line',
+                    data: s.data,
+                    smooth: true,
+                    symbol: isTotal ? 'circle' : 'emptyCircle', // 全平台用實心點
+                    symbolSize: isTotal ? 8 : 6,
+                    itemStyle: { color: style.color },
+                    lineStyle: {
+                        width: style.width,
+                        color: style.color,
+                        type: isTotal ? 'solid' : 'solid'
+                    },
+                    // 全平台線加陰影，門店線不加
+                    areaStyle: isTotal ? {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(212, 175, 55, 0.2)' },
+                            { offset: 1, color: 'rgba(212, 175, 55, 0.01)' }
+                        ])
+                    } : null,
+                    // 全平台線顯示數值標籤
+                    label: {
+                        show: isTotal,
+                        position: 'top',
+                        color: '#d4af37',
+                        fontWeight: 'bold',
+                        fontSize: 10
+                    },
+                    z: isTotal ? 10 : 1 // 全平台線在最上層
+                };
+            });
+
             const option = {
                 tooltip: {
                     trigger: 'axis',
+                    axisPointer: { type: 'cross' },
                     formatter: function (params) {
                         let res = params[0].name + '<br/>';
+                        // 排序：全平台總計永遠顯示在最上面
+                        params.sort((a, b) => (b.seriesName === '全平台總計' ? 1 : 0) - (a.seriesName === '全平台總計' ? 1 : 0));
+
                         params.forEach(item => {
-                            res += item.marker + item.seriesName + ': <strong>' + item.value + '</strong> 宗<br/>';
+                            const isTotal = item.seriesName === '全平台總計';
+                            const style = isTotal ? 'font-weight:bold; color:#d4af37;' : '';
+                            res += `<div style="${style}">${item.marker} ${item.seriesName}: <strong>${item.value}</strong> 宗</div>`;
                         });
                         return res;
                     }
                 },
                 legend: {
-                    data: ['每日新增申請'],
-                    bottom: 0
+                    data: data.series.map(s => s.name), // 動態圖例
+                    bottom: 0,
+                    type: 'scroll', // 門店太多時允許滾動
+                    textStyle: { fontSize: 11 }
                 },
                 grid: {
                     left: '3%',
                     right: '4%',
-                    bottom: needScroll ? '15%' : '10%', // 有滾動條時預留更多空間
+                    bottom: needScroll ? '15%' : '10%',
+                    top: 40,
                     containLabel: true
                 },
                 xAxis: {
                     type: 'category',
-                    boundaryGap: true, // 折線圖建議開啟，讓點在刻度中間
+                    boundaryGap: true,
                     data: data.dates,
                     axisLabel: {
                         rotate: 45,
-                        interval: 'auto' // 自動隱藏重疊標籤
+                        interval: 'auto'
                     }
                 },
                 yAxis: {
                     type: 'value',
                     name: '申請數量 (宗)',
-                    minInterval: 1, // 確保 Y 軸刻度為整數
-                    axisLabel: {
-                        formatter: '{value} 宗'
-                    }
+                    minInterval: 1,
+                    axisLabel: { formatter: '{value} 宗' },
+                    splitLine: { lineStyle: { type: 'dashed' } }
                 },
                 // 🌟 核心：橫向滾動配置
+                dataZoom: needScroll ? [
+                    {
+                        type: 'slider', xAxisIndex: 0, startValue: startValue, endValue: endValue,
+                        zoomLock: true, height: 20, bottom: 34,
+                        handleStyle: { color: '#d4af37' }, fillerColor: 'rgba(212, 175, 55, 0.12)'
+                    },
+                    {
+                        type: 'inside', xAxisIndex: 0, startValue: startValue, endValue: endValue,
+                        zoomOnMouseWheel: false, moveOnMouseWheel: true, moveOnMouseMove: true
+                    }
+                ] : [],
+                series: seriesArr // 使用動態生成的 series
+            };
+
+            myChart.setOption(option, true);
+        }
+
+        // ==========================================
+        // 1. 控制門店A/B下拉框顯示/隱藏 (保持不變)
+        // ==========================================
+        function toggleOrderStoreSelectors() {
+            const mode = document.getElementById('orderCompareMode').value;
+            const sel1 = document.getElementById('orderStore1Selector');
+            const sel2 = document.getElementById('orderStore2Selector');
+            const need1 = (mode === 'ONLINE_VS_STORE' || mode === 'STORE_VS_STORE' || mode === 'STORE_ONLY');
+            const need2 = (mode === 'STORE_VS_STORE');
+            if (sel1) sel1.style.display = need1 ? 'block' : 'none';
+            if (sel2) sel2.style.display = need2 ? 'block' : 'none';
+        }
+
+        // ==========================================
+        // 2. 加載訂單量趨勢數據 (保持不變)
+        // ==========================================
+        async function loadOrderChart() {
+            const startDate = document.getElementById('orderStartDate').value;
+            const endDate = document.getElementById('orderEndDate').value;
+            const mode = document.getElementById('orderCompareMode').value;
+            const storeId1 = document.getElementById('orderStoreId1').value;
+            const storeId2 = document.getElementById('orderStoreId2').value;
+
+            if (!startDate || !endDate) {
+                if (typeof showNotification === 'function') showNotification('❌ 請選擇完整的日期範圍', true);
+                else alert('請選擇完整的日期範圍');
+                return;
+            }
+
+            let url = `/admin/api/dashboard/order-trend?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
+            if (storeId1) url += `&storeId1=${storeId1}`;
+            if (storeId2) url += `&storeId2=${storeId2}`;
+
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data.success) {
+                    renderOrderECharts(data);
+                } else {
+                    if (typeof showNotification === 'function') showNotification('❌ ' + data.message, true);
+                }
+            } catch (error) {
+                console.error('加載訂單量圖表數據失敗:', error);
+                if (typeof showNotification === 'function') showNotification('❌ 網絡錯誤，請稍後重試', true);
+            }
+        }
+
+        // ==========================================
+        // 3. 渲染訂單量 ECharts 雙軸對比圖 (核心修改)
+        // ==========================================
+        function renderOrderECharts(data) {
+            const chartDom = document.getElementById('orderChartContainer');
+            if (!chartDom) return;
+
+            // 緩存數據，供 resize 時重算使用
+            chartDataCache['orders'] = data;
+
+            let myChart = chartInstances['orders'];
+            if (!myChart) {
+                myChart = echarts.init(chartDom);
+                chartInstances['orders'] = myChart;
+
+                // 【升級版 resize】防抖重渲染：窗口變化時重新計算柱寬與可見範圍
+                let resizeTimer = null;
+                window.addEventListener('resize', function () {
+                    if (resizeTimer) clearTimeout(resizeTimer);
+                    resizeTimer = setTimeout(() => {
+                        if (chartInstances['orders'] && chartDataCache['orders']) {
+                            chartInstances['orders'].setOption(
+                                buildOrderOption(chartDataCache['orders']), true
+                            );
+                        }
+                    }, 300);
+                });
+            }
+
+            // 首次渲染或數據更新
+            myChart.setOption(buildOrderOption(data), true);
+        }
+
+        /**
+         * 構建訂單量圖表 option（抽成獨立函數，方便 resize 重算）
+         * ★ 已升級為動態系列 + 固定柱寬 + 橫向滾動 (dataZoom)
+         */
+        function buildOrderOption(data) {
+            const chartDom = document.getElementById('orderChartContainer');
+            const totalDays = data.dates.length;
+            const seriesCount = data.series.length;          // 1=單線, 2=對比
+
+            // 單線每組更窄 → 一屏能看更多天；對比每組更寬
+            const containerWidth = chartDom ? chartDom.clientWidth : 1000;
+            const barGroupPx = seriesCount === 1 ? 18 : 26;
+            const reservePx = 110;
+            let visibleCount = Math.floor((containerWidth - reservePx) / barGroupPx);
+            visibleCount = Math.max(8, Math.min(visibleCount, totalDays));
+
+            // 初始窗口對齊「最近 N 天」（右側）
+            const startValue = Math.max(0, totalDays - visibleCount);
+            const endValue = totalDays - 1;
+            const needScroll = totalDays > visibleCount;
+
+            // 漸層調色板
+            const CHANNEL_PALETTE = [
+                { bar: ['#17a2b8', '#138496'], line: '#d4af37' }, // 渠道A：青柱 + 金線
+                { bar: ['#6f42c1', '#5a32a3'], line: '#e94560' }  // 渠道B：紫柱 + 紅線
+            ];
+
+            const legendData = [];
+            const seriesArr = [];
+
+            data.series.forEach((s, idx) => {
+                const c = CHANNEL_PALETTE[idx % CHANNEL_PALETTE.length];
+                const barName = `${s.name} - 訂單數 (筆)`;
+                const lineName = `${s.name} - 出售件數 (件)`;
+                legendData.push(barName, lineName);
+
+                // 訂單數 → 柱狀圖 (左軸)
+                seriesArr.push({
+                    name: barName,
+                    type: 'bar',
+                    yAxisIndex: 0,
+                    data: s.orderCounts,
+                    barMaxWidth: 16,
+                    barMinWidth: 5,
+                    barGap: seriesCount === 1 ? '0%' : '25%',
+                    barCategoryGap: '35%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: c.bar[0] },
+                            { offset: 1, color: c.bar[1] }
+                        ]),
+                        borderRadius: [4, 4, 0, 0]
+                    }
+                });
+
+                // 出售件數 → 折線圖 (右軸)
+                seriesArr.push({
+                    name: lineName,
+                    type: 'line',
+                    yAxisIndex: 1,
+                    data: s.itemCounts,
+                    smooth: true,
+                    symbol: 'circle',
+                    symbolSize: 7,
+                    itemStyle: { color: c.line },
+                    lineStyle: { width: 3, color: c.line },
+                    areaStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: c.line + '4D' },
+                            { offset: 1, color: c.line + '05' }
+                        ])
+                    }
+                });
+            });
+
+            return {
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: { type: 'cross' },
+                    formatter: function (params) {
+                        let res = params[0].name + '<br/>';
+                        params.forEach(item => {
+                            const unit = item.seriesName.includes('筆') ? ' 筆' : ' 件';
+                            res += item.marker + item.seriesName + ': <strong>' + item.value + '</strong>' + unit + '<br/>';
+                        });
+                        return res;
+                    }
+                },
+                legend: { data: legendData, bottom: 0, type: 'scroll' },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    top: 40,
+                    bottom: needScroll ? 86 : 70, // ★ 有滑動條時多留 30px 空間
+                    containLabel: true
+                },
+                // ★★ 橫向滾動核心配置 ★★
                 dataZoom: needScroll ? [
                     {
                         type: 'slider',
                         xAxisIndex: 0,
                         startValue: startValue,
                         endValue: endValue,
-                        zoomLock: true, // 鎖定窗口大小，只能平移
-                        height: 20,
+                        zoomLock: true,        // ★ 鎖定窗口大小 = 柱寬固定，只能平移不能縮放
+                        brushSelect: false,
+                        height: 22,
                         bottom: 34,
-                        handleStyle: {color: '#d4af37'},
-                        fillerColor: 'rgba(212, 175, 55, 0.12)'
+                        // 金色主題美化
+                        handleStyle: { color: '#d4af37', borderColor: '#b8972b' },
+                        moveHandleStyle: { color: '#d4af37' },
+                        fillerColor: 'rgba(212, 175, 55, 0.12)',
+                        borderColor: '#e9ecef',
+                        backgroundColor: 'rgba(248, 249, 250, 0.6)',
+                        dataBackground: {
+                            lineStyle: { color: '#cbd5e1', width: 1 },
+                            areaStyle: { color: '#f1f3f5' }
+                        },
+                        selectedDataBackground: {
+                            lineStyle: { color: '#d4af37' },
+                            areaStyle: { color: 'rgba(212, 175, 55, 0.2)' }
+                        },
+                        textStyle: { color: '#6c757d', fontSize: 10 },
+                        labelFormatter: function (val) {
+                            return data.dates[val] || '';
+                        }
                     },
                     {
                         type: 'inside',
                         xAxisIndex: 0,
                         startValue: startValue,
                         endValue: endValue,
-                        zoomOnMouseWheel: false,
-                        moveOnMouseWheel: true,
-                        moveOnMouseMove: true
+                        zoomOnMouseWheel: false,  // ★ 關閉滾輪縮放（防止誤改柱寬）
+                        moveOnMouseWheel: true,   // ★ 開啟滾輪橫向平移
+                        moveOnMouseMove: true     // 按住拖動也可平移
                     }
                 ] : [],
-                series: [
-                    {
-                        name: '每日新增申請',
-                        type: 'line',
-                        data: data.applicationCounts,
-                        smooth: true, // 平滑曲線
-                        symbol: 'circle',
-                        symbolSize: 8,
-                        itemStyle: {
-                            color: '#d4af37' // 金色主題
-                        },
-                        lineStyle: {
-                            width: 3,
-                            color: '#d4af37'
-                        },
-                        areaStyle: {
-                            // 漸層填充區域，讓圖表更美觀
-                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                                {offset: 0, color: 'rgba(212, 175, 55, 0.3)'},
-                                {offset: 1, color: 'rgba(212, 175, 55, 0.01)'}
-                            ])
-                        },
-                        // 顯示數值標籤
-                        label: {
-                            show: true,
-                            position: 'top',
-                            color: '#1a1a2e',
-                            fontWeight: 'bold',
-                            fontSize: 11
-                        }
+                xAxis: {
+                    type: 'category',
+                    data: data.dates,
+                    axisLabel: {
+                        rotate: 45,
+                        hideOverlap: true, // ★ 標籤過密時自動隱藏，避免重疊
+                        fontSize: 11
                     }
-                ]
+                },
+                yAxis: [
+                    {
+                        type: 'value', name: '訂單數 (筆)', minInterval: 1,
+                        axisLabel: { formatter: '{value}' },
+                        splitLine: { lineStyle: { type: 'dashed' } }
+                    },
+                    {
+                        type: 'value', name: '出售件數 (件)', minInterval: 1,
+                        axisLabel: { formatter: '{value}' },
+                        splitLine: { show: false }
+                    }
+                ],
+                series: seriesArr
             };
-
-            myChart.setOption(option, true);
         }
 
         // ==========================================
@@ -1848,6 +2204,12 @@
             const appStartDateInput = document.getElementById('appStartDate');
             if (appEndDateInput) appEndDateInput.value = endStr;
             if (appStartDateInput) appStartDateInput.value = startStr;
+
+            // ③ ★ 訂單量面板預填（同樣 30 天）
+            const orderEndDateInput = document.getElementById('orderEndDate');
+            const orderStartDateInput = document.getElementById('orderStartDate');
+            if (orderEndDateInput) orderEndDateInput.value = endStr;
+            if (orderStartDateInput) orderStartDateInput.value = startStr;
 
             // 加載門店列表填充下拉框
             loadStoresForChart();

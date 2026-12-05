@@ -66,8 +66,15 @@ public interface DailyBusinessReportRepository extends JpaRepository<DailyBusine
     @Query("SELECT d.reportDate, d.onlineGmv, d.offlineGmv FROM DailyBusinessReport d WHERE d.reportDate BETWEEN :startDate AND :endDate ORDER BY d.reportDate ASC")
     List<Object[]> findDailyRevenueBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 
-    // 【新增】查詢指定日期範圍內的「新增出售申請數」
+    // 查詢指定日期範圍內的「新增出售申請數」
     // 返回 Object[] 數組：[0] 是日期 (LocalDate), [1] 是數量 (Integer)
     @Query("SELECT d.reportDate, d.newSellApplications FROM DailyBusinessReport d WHERE d.reportDate BETWEEN :start AND :end ORDER BY d.reportDate ASC")
     List<Object[]> findDailySellApplicationsBetween(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    // 獲取指定日期範圍內的全平台每日業務報表
+    List<DailyBusinessReport> findByReportDateBetween(LocalDate startDate, LocalDate endDate);
+
+    @Modifying
+    @Query("UPDATE DailyBusinessReport d SET d.newSellApplications = d.newSellApplications + 1 WHERE d.reportDate = :reportDate")
+    int incrementNewSellApplications(@Param("reportDate") LocalDate reportDate);
 }

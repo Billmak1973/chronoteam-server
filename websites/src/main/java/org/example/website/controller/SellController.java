@@ -1,6 +1,5 @@
 package org.example.website.controller;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,6 +17,7 @@ import org.example.website.entity.User;
 import org.example.website.repository.OfflineStoreRepository;
 import org.example.website.repository.SellApplicationRepository;
 import org.example.website.repository.UserRepository;
+import org.example.website.service.DailyBusinessReportService;
 import org.example.website.service.FileStorageService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,8 +32,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.*;
 
 @Controller
@@ -46,16 +44,18 @@ public class SellController {
     private final ObjectMapper objectMapper;
     private final UserRepository userRepository;
     private final OfflineStoreRepository offlineStoreRepository;
+    private final DailyBusinessReportService dailyBusinessReportService;
 
     public SellController(SellApplicationRepository sellApplicationRepository,
                           FileStorageService fileStorageService,
                           ObjectMapper objectMapper,
-                          UserRepository userRepository, OfflineStoreRepository offlineStoreRepository) {
+                          UserRepository userRepository, OfflineStoreRepository offlineStoreRepository, DailyBusinessReportService dailyBusinessReportService) {
         this.sellApplicationRepository = sellApplicationRepository;
         this.userRepository = userRepository;
         this.fileStorageService = fileStorageService;
         this.objectMapper = objectMapper;
         this.offlineStoreRepository = offlineStoreRepository;
+        this.dailyBusinessReportService = dailyBusinessReportService;
     }
 
     /**
@@ -148,7 +148,10 @@ public class SellController {
             // 6. 保存到數據庫
             SellApplication saved = sellApplicationRepository.save(application);
 
-            // 7. 返回成功響應 (核心修改：主鍵 getter 從 getId() 改為 getApplicationId())
+            // 7. 增加當日新增出售申請數
+            dailyBusinessReportService.incrementNewSellApplications();
+
+            // 8. 返回成功響應 (核心修改：主鍵 getter 從 getId() 改為 getApplicationId())
             Map<String, Object> data = new HashMap<>();
             data.put("sellId", saved.getApplicationId());
             data.put("message", "申請提交成功！我們的鑑定團隊將在 24 小時內聯繫您。");
@@ -172,10 +175,10 @@ public class SellController {
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String storeId,
             @RequestParam(required = false) String status,
-            // 【新增】日期篩選參數
+            // 日期篩選參數
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd") java.time.LocalDate completedAtStart,
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd") java.time.LocalDate completedAtEnd,
-            // 【新增】價格篩選參數
+            // 價格篩選參數
             @RequestParam(required = false) String finalPriceMode,
             @RequestParam(required = false) java.math.BigDecimal finalPriceVal1,
             @RequestParam(required = false) java.math.BigDecimal finalPriceVal2,

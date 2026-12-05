@@ -177,4 +177,21 @@ public interface SellApplicationRepository extends JpaRepository<SellApplication
                                          @Param("storeId") String storeId);
 
     long countByStatusAndStoreId(SellApplication.ApplicationStatus status, String storeId);
+
+
+    /**
+     * 根據門店 ID 列表和日期範圍，統計每日的申請數量
+     * 返回格式: Object[] { storeId (String), date (LocalDate), count (Long) }
+     */
+    @Query("SELECT s.storeId, FUNCTION('DATE', s.createdAt), COUNT(s) " +
+            "FROM SellApplication s " +
+            "WHERE s.storeId IN :storeIds " +
+            "AND s.createdAt >= :start " +
+            "AND s.createdAt < :endPlusOne " + // 注意：結束時間要加一天，才能包含當天
+            "GROUP BY s.storeId, FUNCTION('DATE', s.createdAt)")
+    List<Object[]> findDailyCountsByStoreIds(
+            @Param("storeIds") List<String> storeIds,
+            @Param("start") LocalDateTime start,
+            @Param("endPlusOne") LocalDateTime endPlusOne
+    );
 }

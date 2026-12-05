@@ -53,7 +53,7 @@ public class DailyBusinessReportService {
         report.setTotalOrders(report.getTotalOrders() + 1);
         report.setTotalItemsSold(report.getTotalItemsSold() + totalItemsSold);
 
-        // 【新增】累加全平台总 GMV
+        // 累加全平台总 GMV
         report.setTotalGmv(report.getTotalGmv().add(orderAmount));
 
         // 2. 区分线上/线下业绩
@@ -82,5 +82,24 @@ public class DailyBusinessReportService {
         return order.getItems().stream()
                 .map(OrderItem::getQuantity)
                 .reduce(0, Integer::sum);
+    }
+
+    /**
+     * 增加當日新增出售申請數
+     * 注意：這裡加上 @Transactional 確保 @Modifying 更新能正常執行
+     */
+    @Transactional
+    public void incrementNewSellApplications() {
+        LocalDate today = LocalDate.now();
+        // 1. 嘗試原子更新今天的記錄
+        int updatedRows = dailyBusinessReportRepository.incrementNewSellApplications(today);
+
+        // 2. 如果更新行數為 0，說明今天還沒有生成報表記錄，需要新建一條
+        if (updatedRows == 0) {
+            DailyBusinessReport report = new DailyBusinessReport();
+            report.setReportDate(today);
+            report.setNewSellApplications(1);
+            dailyBusinessReportRepository.save(report);
+        }
     }
 }

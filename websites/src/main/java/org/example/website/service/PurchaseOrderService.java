@@ -139,6 +139,7 @@ public class PurchaseOrderService {
                     });
 
             BigDecimal orderCost = order.getTotalCost() != null ? order.getTotalCost() : BigDecimal.ZERO;
+            Integer orderQty = order.getQuantity() != null ? order.getQuantity() : 0;
 
             // 防 Null 保護，獲取當前報表中的各項成本
             BigDecimal currentOnlineCost = report.getOnlineAcquisitionCost() != null ? report.getOnlineAcquisitionCost() : BigDecimal.ZERO;
@@ -157,8 +158,9 @@ public class PurchaseOrderService {
 
             // 保存報表更新
             dailyBusinessReportRepository.save(report);
+
             // ==========================================
-            // B.【核心新增】若是線下門店採購，同步更新【門店日報表】的收購成本
+            // B.【核心新增】若是線下門店採購，同步更新【門店日報表】的多維度指標
             //    維度：store_id + report_date（對應 uk_store_date 唯一索引）
             // ==========================================
             if (order.getWarehouseType() == PurchaseOrder.WarehouseType.OFFLINE && order.getStore() != null) {
@@ -171,17 +173,45 @@ public class PurchaseOrderService {
                             StoreDailyReport newStoreReport = new StoreDailyReport();
                             newStoreReport.setStore(order.getStore()); // 直接復用已加載的 OfflineStore 實體
                             newStoreReport.setReportDate(reportDate);
+                            // 初始化所有必要字段防止 NullPointer
                             newStoreReport.setStoreGmv(BigDecimal.ZERO);
                             newStoreReport.setStoreOrders(0);
                             newStoreReport.setStoreRefundAmount(BigDecimal.ZERO);
                             newStoreReport.setStoreRefundCount(0);
+                            newStoreReport.setStoreAcquisitionCost(BigDecimal.ZERO);
+                            newStoreReport.setStoreAcceptedSellApplications(0);
+                            newStoreReport.setStoreAcquiredQuantity(0);
+                            newStoreReport.setStoreNewSellApplications(0);
+                            newStoreReport.setStorePurchaseCost(BigDecimal.ZERO);
+                            newStoreReport.setStoreCompletedPurchaseOrders(0);
+                            newStoreReport.setStorePurchasedQuantity(0);
                             return newStoreReport;
                         });
 
-                // 防 Null 保護 + 累加收購成本
+                // 1. 累加總收購成本 (C2B + B2B 合併統計)
                 BigDecimal currentStoreAcqCost = storeReport.getStoreAcquisitionCost() != null
                         ? storeReport.getStoreAcquisitionCost() : BigDecimal.ZERO;
                 storeReport.setStoreAcquisitionCost(currentStoreAcqCost.add(orderCost));
+
+                // 2. 【新增】累加 B2B 採購專項成本
+                BigDecimal currentStorePurchaseCost = storeReport.getStorePurchaseCost() != null
+                        ? storeReport.getStorePurchaseCost() : BigDecimal.ZERO;
+                storeReport.setStorePurchaseCost(currentStorePurchaseCost.add(orderCost));
+
+                // 3. 【新增】累加 B2B 採購單數 (筆數)
+                Integer currentCompletedPOs = storeReport.getStoreCompletedPurchaseOrders() != null
+                        ? storeReport.getStoreCompletedPurchaseOrders() : 0;
+                storeReport.setStoreCompletedPurchaseOrders(currentCompletedPOs + 1);
+
+                // 4. 【新增】累加 B2B 採購件數 (物理數量)
+                Integer currentPurchasedQty = storeReport.getStorePurchasedQuantity() != null
+                        ? storeReport.getStorePurchasedQuantity() : 0;
+                storeReport.setStorePurchasedQuantity(currentPurchasedQty + orderQty);
+
+                // 5. 【新增】累加總入庫件數 (C2B + B2B 合併統計)
+                Integer currentAcquiredQty = storeReport.getStoreAcquiredQuantity() != null
+                        ? storeReport.getStoreAcquiredQuantity() : 0;
+                storeReport.setStoreAcquiredQuantity(currentAcquiredQty + orderQty);
 
                 storeDailyReportRepository.save(storeReport);
             }
