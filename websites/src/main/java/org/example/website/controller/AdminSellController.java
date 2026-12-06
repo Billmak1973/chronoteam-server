@@ -855,7 +855,7 @@ public class AdminSellController {
             sellApplicationRepository.save(app);
 
             // ==========================================
-            // 【 核心財務報表更新邏輯整合 (修正版) 】
+            // 【核心財務報表更新邏輯整合 - 適配拆分後的新實體】
             // 觸發條件:
             // 1. 狀態剛剛變更為 COMPLETED (isChangingToCompleted) -> 首次計入
             // 2. 狀態已經是 COMPLETED，但 finalPrice 被修改了 -> 差額修正
@@ -867,7 +867,7 @@ public class AdminSellController {
             if (app.getStoreId() != null && !app.getStoreId().trim().isEmpty()) {
 
                 if (isChangingToCompleted || (oldStatus == SellApplication.ApplicationStatus.COMPLETED && isFinalPriceChanged)) {
-                    // === 情況 A & B：變更為 COMPLETED，或已是 COMPLETED 但修改了價格 (保持您原有的邏輯) ===
+                    // === 情況 A & B：變更為 COMPLETED，或已是 COMPLETED 但修改了價格 ===
                     try {
                         Long storeId = Long.parseLong(app.getStoreId());
                         LocalDate reportDate = (app.getCompletedAt() != null) ? app.getCompletedAt().toLocalDate() : LocalDate.now();
@@ -879,45 +879,50 @@ public class AdminSellController {
                                             .orElseThrow(() -> new RuntimeException("找不到關聯的門店，ID: " + storeId));
                                     newReport.setStore(store);
                                     newReport.setReportDate(reportDate);
-                                    // 初始化其他必要字段防止 NullPointer
-                                    newReport.setStoreAcquisitionCost(BigDecimal.ZERO);
+                                    // 初始化所有必要字段防止 NullPointer
+                                    newReport.setStoreC2bAcquisitionCost(BigDecimal.ZERO);
                                     newReport.setStoreAcceptedSellApplications(0);
-                                    newReport.setStoreAcquiredQuantity(0);
+                                    newReport.setStoreC2bAcquiredQuantity(0);
+                                    newReport.setStoreTotalAcquisitionCost(BigDecimal.ZERO);
+                                    newReport.setStoreTotalAcquiredQuantity(0);
                                     newReport.setStoreGmv(BigDecimal.ZERO);
                                     newReport.setStoreOrders(0);
-                                    newReport.setStoreRefundAmount(BigDecimal.ZERO);
-                                    newReport.setStoreRefundCount(0);
-                                    newReport.setStorePurchaseCost(BigDecimal.ZERO);
-                                    newReport.setStoreCompletedPurchaseOrders(0);
-                                    newReport.setStorePurchasedQuantity(0);
                                     return newReport;
                                 });
 
-                        java.math.BigDecimal currentCost = report.getStoreAcquisitionCost() != null ? report.getStoreAcquisitionCost() : java.math.BigDecimal.ZERO;
                         java.math.BigDecimal newFinalPrice = app.getFinalPrice() != null ? app.getFinalPrice() : java.math.BigDecimal.ZERO;
-
-                        // 獲取申請中的商品數量 (默認為 1)
                         int quantity = app.getQuantity() != null ? app.getQuantity() : 1;
 
                         if (isChangingToCompleted) {
-                            // 1. 累加總收購成本
-                            report.setStoreAcquisitionCost(currentCost.add(newFinalPrice));
+                            // 1. 累加 C2B 專項收購成本
+                            BigDecimal currentC2bCost = report.getStoreC2bAcquisitionCost() != null ? report.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                            report.setStoreC2bAcquisitionCost(currentC2bCost.add(newFinalPrice));
 
-                            // 2. 【新增】累加 C2B 成功採納單數
+                            // 2. 累加 C2B 成功採納單數
                             Integer currentAcceptedApps = report.getStoreAcceptedSellApplications() != null ? report.getStoreAcceptedSellApplications() : 0;
                             report.setStoreAcceptedSellApplications(currentAcceptedApps + 1);
 
-                            // 3. 【新增】累加 C2B + B2B 收購總件數
-                            Integer currentAcquiredQty = report.getStoreAcquiredQuantity() != null ? report.getStoreAcquiredQuantity() : 0;
-                            report.setStoreAcquiredQuantity(currentAcquiredQty + quantity);
+                            // 3. 累加 C2B 收購總件數
+                            Integer currentC2bQty = report.getStoreC2bAcquiredQuantity() != null ? report.getStoreC2bAcquiredQuantity() : 0;
+                            report.setStoreC2bAcquiredQuantity(currentC2bQty + quantity);
 
                         } else {
-                            // 僅修改價格的情況
+                            // 僅修改價格的情況：計算差額並更新 C2B 專項成本
                             java.math.BigDecimal oldPriceVal = oldFinalPrice != null ? oldFinalPrice : java.math.BigDecimal.ZERO;
                             java.math.BigDecimal diff = newFinalPrice.subtract(oldPriceVal);
-                            report.setStoreAcquisitionCost(currentCost.add(diff));
+
+                            BigDecimal currentC2bCost = report.getStoreC2bAcquisitionCost() != null ? report.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                            report.setStoreC2bAcquisitionCost(currentC2bCost.add(diff));
                             // 注意：修改價格不影響單數和件數，只影響金額
                         }
+
+                        // 4. 【核心新增】同步維護匯總字段 (Total = C2B + B2B)
+                        BigDecimal currentB2bCost = report.getStorePurchaseCost() != null ? report.getStorePurchaseCost() : BigDecimal.ZERO;
+                        report.setStoreTotalAcquisitionCost(report.getStoreC2bAcquisitionCost().add(currentB2bCost));
+
+                        Integer currentB2bQty = report.getStorePurchasedQuantity() != null ? report.getStorePurchasedQuantity() : 0;
+                        report.setStoreTotalAcquiredQuantity(report.getStoreC2bAcquiredQuantity() + currentB2bQty);
+
                         storeDailyReportRepository.save(report);
                     } catch (Exception e) {
                         throw new RuntimeException("更新門店每日報表失敗: " + e.getMessage());
@@ -927,32 +932,35 @@ public class AdminSellController {
                     // === 【新增情況 C】：從 COMPLETED 變更為其他狀態，需扣減原 finalPrice ===
                     try {
                         Long storeId = Long.parseLong(app.getStoreId());
-
-                        // 【關鍵】：必須使用備份的 oldCompletedAt，因為 app.getCompletedAt() 剛剛已經被設為 null 了！
                         LocalDate reportDate = (oldCompletedAt != null) ? oldCompletedAt.toLocalDate() : LocalDate.now();
 
                         StoreDailyReport report = storeDailyReportRepository.findByStore_StoreIdAndReportDate(storeId, reportDate).orElse(null);
 
                         if (report != null) {
-                            java.math.BigDecimal currentCost = report.getStoreAcquisitionCost() != null ? report.getStoreAcquisitionCost() : java.math.BigDecimal.ZERO;
                             java.math.BigDecimal oldPriceVal = oldFinalPrice != null ? oldFinalPrice : java.math.BigDecimal.ZERO;
-
-                            // 獲取申請中的商品數量 (默認為 1)
                             int quantity = app.getQuantity() != null ? app.getQuantity() : 1;
 
-                            // 【核心】：從收購成本中減去舊的最終成交價
-                            report.setStoreAcquisitionCost(currentCost.subtract(oldPriceVal));
+                            // 1. 從 C2B 專項收購成本中扣減舊的最終成交價
+                            BigDecimal currentC2bCost = report.getStoreC2bAcquisitionCost() != null ? report.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                            report.setStoreC2bAcquisitionCost(currentC2bCost.subtract(oldPriceVal));
 
-                            // 【新增】：從 C2B 成功採納單數中減去 1
+                            // 2. 從 C2B 成功採納單數中減去 1
                             Integer currentAcceptedApps = report.getStoreAcceptedSellApplications() != null ? report.getStoreAcceptedSellApplications() : 0;
                             report.setStoreAcceptedSellApplications(Math.max(0, currentAcceptedApps - 1));
 
-                            // 【新增】：從收購總件數中減去對應數量
-                            Integer currentAcquiredQty = report.getStoreAcquiredQuantity() != null ? report.getStoreAcquiredQuantity() : 0;
-                            report.setStoreAcquiredQuantity(Math.max(0, currentAcquiredQty - quantity));
+                            // 3. 從 C2B 收購總件數中減去對應數量
+                            Integer currentC2bQty = report.getStoreC2bAcquiredQuantity() != null ? report.getStoreC2bAcquiredQuantity() : 0;
+                            report.setStoreC2bAcquiredQuantity(Math.max(0, currentC2bQty - quantity));
+
+                            // 4. 【核心新增】同步維護匯總字段
+                            BigDecimal currentB2bCost = report.getStorePurchaseCost() != null ? report.getStorePurchaseCost() : BigDecimal.ZERO;
+                            report.setStoreTotalAcquisitionCost(report.getStoreC2bAcquisitionCost().add(currentB2bCost));
+
+                            Integer currentB2bQty = report.getStorePurchasedQuantity() != null ? report.getStorePurchasedQuantity() : 0;
+                            report.setStoreTotalAcquiredQuantity(report.getStoreC2bAcquiredQuantity() + currentB2bQty);
 
                             storeDailyReportRepository.save(report);
-                            System.out.println("⚠️ [財務審計] 檢測到申請從 COMPLETED 變更為其他狀態，門店 [" + storeId + "] 收購成本已扣減: " + oldPriceVal);
+                            System.out.println("⚠️ [財務審計] 檢測到申請從 COMPLETED 變更為其他狀態，門店 [" + storeId + "] C2B收購成本已扣減: " + oldPriceVal);
                         }
                     } catch (NumberFormatException e) {
                         System.err.println("⚠️ 無效的門店ID格式，無法更新門店每日報表: " + app.getStoreId());
@@ -972,22 +980,18 @@ public class AdminSellController {
                     Long storeId = Long.parseLong(app.getStoreId());
                     LocalDate reportDate;
 
-                    // 確定報表日期：如果是變更為完成，用新的完成時間；如果是從完成變回其他，用舊的完成時間
                     if (isChangingToCompleted) {
                         reportDate = app.getCompletedAt() != null ? app.getCompletedAt().toLocalDate() : LocalDate.now();
                     } else if (isChangingFromCompletedToOther) {
                         reportDate = oldCompletedAt != null ? oldCompletedAt.toLocalDate() : LocalDate.now();
                     } else {
-                        // 僅修改價格的情況，使用當前完成時間
                         reportDate = app.getCompletedAt() != null ? app.getCompletedAt().toLocalDate() : LocalDate.now();
                     }
 
-                    // 1. 獲取或創建全平台日報表
                     DailyBusinessReport dailyReport = dailyBusinessReportRepository.findByReportDate(reportDate)
                             .orElseGet(() -> {
                                 DailyBusinessReport newReport = new DailyBusinessReport();
                                 newReport.setReportDate(reportDate);
-                                // 初始化其他必要字段防止 NullPointer
                                 newReport.setOfflineAcquisitionCost(BigDecimal.ZERO);
                                 newReport.setTotalAcquisitionCost(BigDecimal.ZERO);
                                 newReport.setOfflineGmv(BigDecimal.ZERO);
@@ -999,40 +1003,30 @@ public class AdminSellController {
                                 return newReport;
                             });
 
-                    // 2. 計算需要調整的金額差額
                     java.math.BigDecimal adjustmentAmount = java.math.BigDecimal.ZERO;
                     java.math.BigDecimal newFinalPriceVal = app.getFinalPrice() != null ? app.getFinalPrice() : java.math.BigDecimal.ZERO;
                     java.math.BigDecimal oldFinalPriceVal = oldFinalPrice != null ? oldFinalPrice : java.math.BigDecimal.ZERO;
 
                     if (isChangingToCompleted) {
-                        // 情況 A: 新變更為完成 -> 加上最終成交價
                         adjustmentAmount = newFinalPriceVal;
                     } else if (isChangingFromCompletedToOther) {
-                        // 情況 C: 從完成變為其他 -> 扣減舊的最終成交價
-                        adjustmentAmount = oldFinalPriceVal.negate(); // 取負數
+                        adjustmentAmount = oldFinalPriceVal.negate();
                     } else if (oldStatus == SellApplication.ApplicationStatus.COMPLETED && isFinalPriceChanged) {
-                        // 情況 B: 已是完成狀態但改了價格 -> 加上差額 (新 - 舊)
                         adjustmentAmount = newFinalPriceVal.subtract(oldFinalPriceVal);
                     }
 
-                    // 只有當金額有實際變動時才更新數據庫
                     if (adjustmentAmount.compareTo(java.math.BigDecimal.ZERO) != 0) {
-
                         // 更新線下收購成本 (Offline Acquisition Cost)
                         java.math.BigDecimal currentOfflineAcq = dailyReport.getOfflineAcquisitionCost() != null
                                 ? dailyReport.getOfflineAcquisitionCost() : java.math.BigDecimal.ZERO;
                         dailyReport.setOfflineAcquisitionCost(currentOfflineAcq.add(adjustmentAmount));
 
-                        // 更新全平台總收購成本 (Total Acquisition Cost)
-                        // 注意：因為出售申請買斷屬於線下業務，所以 Total = Online + Offline
-                        // 這裡直接累加到 Total 即可，或者重新計算 Total = Online + 新的 Offline
+                        // 更新全平台總收購成本
                         java.math.BigDecimal currentTotalAcq = dailyReport.getTotalAcquisitionCost() != null
                                 ? dailyReport.getTotalAcquisitionCost() : java.math.BigDecimal.ZERO;
                         dailyReport.setTotalAcquisitionCost(currentTotalAcq.add(adjustmentAmount));
 
-                        // 保存全平台報表
                         dailyBusinessReportRepository.save(dailyReport);
-
                         System.out.println("✅ [財務審計] 全平台日報表 [" + reportDate + "] 收購成本已同步調整: " + adjustmentAmount);
                     }
 
@@ -1040,8 +1034,6 @@ public class AdminSellController {
                     System.err.println("⚠️ 無效的門店ID格式，無法更新全平台每日報表: " + app.getStoreId());
                 } catch (Exception e) {
                     System.err.println("⚠️ 更新全平台每日報表失敗: " + e.getMessage());
-                    // 這裡可以選擇拋出異常回滾事務，或者僅記錄日誌
-                    // throw new RuntimeException("更新全平台每日報表失敗: " + e.getMessage());
                 }
             }
 
@@ -1334,7 +1326,6 @@ public class AdminSellController {
             if (saved.getStoreId() != null && !saved.getStoreId().trim().isEmpty()) {
                 try {
                     Long storeId = Long.parseLong(saved.getStoreId());
-                    // 申請創建時間即為當日日期
                     LocalDate reportDate = saved.getCreatedAt().toLocalDate();
 
                     StoreDailyReport storeReport = storeDailyReportRepository.findByStore_StoreIdAndReportDate(storeId, reportDate)
@@ -1344,18 +1335,25 @@ public class AdminSellController {
                                         .orElseThrow(() -> new RuntimeException("找不到關聯的門店，ID: " + storeId));
                                 newReport.setStore(store);
                                 newReport.setReportDate(reportDate);
-                                // 初始化所有必要字段防止 NullPointer
-                                newReport.setStoreAcquisitionCost(BigDecimal.ZERO);
+
+                                // 【核心修改】：初始化所有必要字段（包含拆分後的新字段）防止 NullPointer
+                                newReport.setStoreC2bAcquisitionCost(BigDecimal.ZERO);
                                 newReport.setStoreAcceptedSellApplications(0);
-                                newReport.setStoreAcquiredQuantity(0);
-                                newReport.setStoreNewSellApplications(0); // 【關鍵】初始化新申請數
+                                newReport.setStoreC2bAcquiredQuantity(0);
+                                newReport.setStoreNewSellApplications(0);
+                                newReport.setStorePurchaseCost(BigDecimal.ZERO);
+                                newReport.setStoreCompletedPurchaseOrders(0);
+                                newReport.setStorePurchasedQuantity(0);
+
+                                // 初始化綜合匯總字段
+                                newReport.setStoreTotalAcquisitionCost(BigDecimal.ZERO);
+                                newReport.setStoreTotalAcquiredQuantity(0);
+
+                                // 初始化其他基礎銷售/退款字段
                                 newReport.setStoreGmv(BigDecimal.ZERO);
                                 newReport.setStoreOrders(0);
                                 newReport.setStoreRefundAmount(BigDecimal.ZERO);
                                 newReport.setStoreRefundCount(0);
-                                newReport.setStorePurchaseCost(BigDecimal.ZERO);
-                                newReport.setStoreCompletedPurchaseOrders(0);
-                                newReport.setStorePurchasedQuantity(0);
                                 return newReport;
                             });
 
@@ -1365,15 +1363,10 @@ public class AdminSellController {
 
                     storeDailyReportRepository.save(storeReport);
 
-                    // 【可選】如果您也希望全平台報表 DailyBusinessReport 也統計這個總數，可以在這裡同步更新 dailyReport.newSellApplications
-                    // 但通常 DailyBusinessReport 主要關注財務匯總，這個指標留在門店報表更有意義。
-
                 } catch (NumberFormatException e) {
                     System.err.println("⚠️ 無效的門店ID格式，無法更新門店新申請數: " + saved.getStoreId());
                 } catch (Exception e) {
                     System.err.println("⚠️ 更新門店新申請數失敗: " + e.getMessage());
-                    // 注意：這裡不要拋出異常，因為申請已經創建成功，報表統計失敗不應影響主業務流程
-                    // 如果需要強一致性，可以考慮將此邏輯移至定時任務或消息隊列中異步處理
                 }
             }
 
@@ -1396,31 +1389,46 @@ public class AdminSellController {
                                         .orElseThrow(() -> new RuntimeException("找不到關聯的門店，ID: " + storeId));
                                 newReport.setStore(store);
                                 newReport.setReportDate(reportDate);
-                                // 初始化所有必要字段防止 NullPointer
-                                newReport.setStoreAcquisitionCost(BigDecimal.ZERO);
+
+                                // 【核心修改】：初始化所有拆分字段及匯總字段
+                                newReport.setStoreC2bAcquisitionCost(BigDecimal.ZERO);
                                 newReport.setStoreAcceptedSellApplications(0);
-                                newReport.setStoreAcquiredQuantity(0);
+                                newReport.setStoreC2bAcquiredQuantity(0);
+                                newReport.setStorePurchaseCost(BigDecimal.ZERO);
+                                newReport.setStoreCompletedPurchaseOrders(0);
+                                newReport.setStorePurchasedQuantity(0);
+
+                                // 初始化綜合匯總字段
+                                newReport.setStoreTotalAcquisitionCost(BigDecimal.ZERO);
+                                newReport.setStoreTotalAcquiredQuantity(0);
+
+                                // 初始化其他基礎字段
                                 newReport.setStoreGmv(BigDecimal.ZERO);
                                 newReport.setStoreOrders(0);
                                 newReport.setStoreRefundAmount(BigDecimal.ZERO);
                                 newReport.setStoreRefundCount(0);
-                                newReport.setStorePurchaseCost(BigDecimal.ZERO);
-                                newReport.setStoreCompletedPurchaseOrders(0);
-                                newReport.setStorePurchasedQuantity(0);
                                 return newReport;
                             });
 
-                    // 1. 累加總收購成本 (C2B + B2B 合併統計)
-                    BigDecimal currentStoreAcqCost = storeReport.getStoreAcquisitionCost() != null ? storeReport.getStoreAcquisitionCost() : BigDecimal.ZERO;
-                    storeReport.setStoreAcquisitionCost(currentStoreAcqCost.add(finalPrice));
+                    // 1. 累加 C2B 專項收購成本 (散客買斷)
+                    BigDecimal currentC2bCost = storeReport.getStoreC2bAcquisitionCost() != null ? storeReport.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                    storeReport.setStoreC2bAcquisitionCost(currentC2bCost.add(finalPrice));
 
-                    // 2. 【新增】累加 C2B 成功採納申請單數 (散客)
+                    // 2. 【關鍵】同步刷新【綜合】總收購成本 (C2B + B2B)
+                    BigDecimal currentB2bCost = storeReport.getStorePurchaseCost() != null ? storeReport.getStorePurchaseCost() : BigDecimal.ZERO;
+                    storeReport.setStoreTotalAcquisitionCost(storeReport.getStoreC2bAcquisitionCost().add(currentB2bCost));
+
+                    // 3. 累加 C2B 成功採納申請單數
                     Integer currentAcceptedApps = storeReport.getStoreAcceptedSellApplications() != null ? storeReport.getStoreAcceptedSellApplications() : 0;
                     storeReport.setStoreAcceptedSellApplications(currentAcceptedApps + 1);
 
-                    // 3. 【新增】累加 C2B + B2B 收購總件數 (物理庫存流入)
-                    Integer currentAcquiredQty = storeReport.getStoreAcquiredQuantity() != null ? storeReport.getStoreAcquiredQuantity() : 0;
-                    storeReport.setStoreAcquiredQuantity(currentAcquiredQty + quantity);
+                    // 4. 累加 C2B 物理庫存件數
+                    Integer currentC2bQty = storeReport.getStoreC2bAcquiredQuantity() != null ? storeReport.getStoreC2bAcquiredQuantity() : 0;
+                    storeReport.setStoreC2bAcquiredQuantity(currentC2bQty + quantity);
+
+                    // 5. 【關鍵】同步刷新【綜合】總入庫件數 (C2B + B2B)
+                    Integer currentB2bQty = storeReport.getStorePurchasedQuantity() != null ? storeReport.getStorePurchasedQuantity() : 0;
+                    storeReport.setStoreTotalAcquiredQuantity(storeReport.getStoreC2bAcquiredQuantity() + currentB2bQty);
 
                     storeDailyReportRepository.save(storeReport);
 
@@ -1431,7 +1439,6 @@ public class AdminSellController {
                             .orElseGet(() -> {
                                 DailyBusinessReport newDailyReport = new DailyBusinessReport();
                                 newDailyReport.setReportDate(reportDate);
-                                // 初始化其他必要字段防止 NullPointer
                                 newDailyReport.setOfflineAcquisitionCost(BigDecimal.ZERO);
                                 newDailyReport.setTotalAcquisitionCost(BigDecimal.ZERO);
                                 newDailyReport.setOfflineGmv(BigDecimal.ZERO);
@@ -1443,7 +1450,7 @@ public class AdminSellController {
                                 return newDailyReport;
                             });
 
-                    // 1. 累加線下收購成本 (因為這是門店發生的交易)
+                    // 1. 累加線下收購成本 (C2B 屬於線下業務)
                     BigDecimal currentOfflineAcqCost = dailyReport.getOfflineAcquisitionCost() != null ? dailyReport.getOfflineAcquisitionCost() : BigDecimal.ZERO;
                     dailyReport.setOfflineAcquisitionCost(currentOfflineAcqCost.add(finalPrice));
 
@@ -1458,9 +1465,6 @@ public class AdminSellController {
                 } catch (Exception e) {
                     System.err.println("⚠️ 更新每日報表失敗: " + e.getMessage());
                     e.printStackTrace();
-                    // 根據業務需求決定是否拋出異常中斷事務。
-                    // 如果財務數據必須準確，建議拋出：
-                    // throw new RuntimeException("更新財務報表失敗: " + e.getMessage());
                 }
             }
 

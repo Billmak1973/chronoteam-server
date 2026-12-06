@@ -127,10 +127,11 @@ public class PurchaseOrderService {
 
         // 【核心修改 3】：如果狀態從 PENDING 變更為 COMPLETED，則將成本精確計入當日的 DailyBusinessReport
         if (newStatus == PurchaseOrder.PurchaseStatus.COMPLETED && oldStatus != PurchaseOrder.PurchaseStatus.COMPLETED) {
-            // 獲取當日日期 (財務上通常以實際操作完成日為準)
             LocalDate reportDate = LocalDate.now();
 
-            // 查找或創建當日的業務報表
+            // ==========================================
+            // A. 更新【全平台】每日業務報表 (保持原有邏輯不變)
+            // ==========================================
             DailyBusinessReport report = dailyBusinessReportRepository.findByReportDate(reportDate)
                     .orElseGet(() -> {
                         DailyBusinessReport newReport = new DailyBusinessReport();
@@ -139,79 +140,81 @@ public class PurchaseOrderService {
                     });
 
             BigDecimal orderCost = order.getTotalCost() != null ? order.getTotalCost() : BigDecimal.ZERO;
-            Integer orderQty = order.getQuantity() != null ? order.getQuantity() : 0;
 
-            // 防 Null 保護，獲取當前報表中的各項成本
             BigDecimal currentOnlineCost = report.getOnlineAcquisitionCost() != null ? report.getOnlineAcquisitionCost() : BigDecimal.ZERO;
             BigDecimal currentOfflineCost = report.getOfflineAcquisitionCost() != null ? report.getOfflineAcquisitionCost() : BigDecimal.ZERO;
             BigDecimal currentTotalCost = report.getTotalAcquisitionCost() != null ? report.getTotalAcquisitionCost() : BigDecimal.ZERO;
 
-            // 根據倉庫類型累加對應的渠道成本
             if (order.getWarehouseType() == PurchaseOrder.WarehouseType.ONLINE) {
                 report.setOnlineAcquisitionCost(currentOnlineCost.add(orderCost));
             } else if (order.getWarehouseType() == PurchaseOrder.WarehouseType.OFFLINE) {
                 report.setOfflineAcquisitionCost(currentOfflineCost.add(orderCost));
             }
-
-            // 【關鍵】無論線上還是線下，都必須累加「全平台總收購成本」
             report.setTotalAcquisitionCost(currentTotalCost.add(orderCost));
-
-            // 保存報表更新
             dailyBusinessReportRepository.save(report);
 
             // ==========================================
-            // B.【核心新增】若是線下門店採購，同步更新【門店日報表】的多維度指標
-            //    維度：store_id + report_date（對應 uk_store_date 唯一索引）
+            // B. 【核心修復】若是線下門店採購，同步更新【門店日報表】的多維度指標
+            //    適配拆分後的 StoreDailyReport 實體結構
             // ==========================================
             if (order.getWarehouseType() == PurchaseOrder.WarehouseType.OFFLINE && order.getStore() != null) {
                 Long storeId = order.getStore().getStoreId();
+                Integer orderQty = order.getQuantity() != null ? order.getQuantity() : 0;
 
                 StoreDailyReport storeReport = storeDailyReportRepository
                         .findByStore_StoreIdAndReportDate(storeId, reportDate)
                         .orElseGet(() -> {
-                            // 該門店當天第一筆記錄 → 新建報表骨架
                             StoreDailyReport newStoreReport = new StoreDailyReport();
-                            newStoreReport.setStore(order.getStore()); // 直接復用已加載的 OfflineStore 實體
+                            newStoreReport.setStore(order.getStore());
                             newStoreReport.setReportDate(reportDate);
                             // 初始化所有必要字段防止 NullPointer
                             newStoreReport.setStoreGmv(BigDecimal.ZERO);
                             newStoreReport.setStoreOrders(0);
                             newStoreReport.setStoreRefundAmount(BigDecimal.ZERO);
                             newStoreReport.setStoreRefundCount(0);
-                            newStoreReport.setStoreAcquisitionCost(BigDecimal.ZERO);
+
+                            // ★ 初始化拆分後的 C2B/B2B 專項字段
+                            newStoreReport.setStoreC2bAcquisitionCost(BigDecimal.ZERO);
                             newStoreReport.setStoreAcceptedSellApplications(0);
-                            newStoreReport.setStoreAcquiredQuantity(0);
+                            newStoreReport.setStoreC2bAcquiredQuantity(0);
                             newStoreReport.setStoreNewSellApplications(0);
+
+                            // ★ 初始化 B2B 專項字段
                             newStoreReport.setStorePurchaseCost(BigDecimal.ZERO);
                             newStoreReport.setStoreCompletedPurchaseOrders(0);
                             newStoreReport.setStorePurchasedQuantity(0);
+
+                            // ★ 初始化綜合匯總字段
+                            newStoreReport.setStoreTotalAcquisitionCost(BigDecimal.ZERO);
+                            newStoreReport.setStoreTotalAcquiredQuantity(0);
+
                             return newStoreReport;
                         });
 
-                // 1. 累加總收購成本 (C2B + B2B 合併統計)
-                BigDecimal currentStoreAcqCost = storeReport.getStoreAcquisitionCost() != null
-                        ? storeReport.getStoreAcquisitionCost() : BigDecimal.ZERO;
-                storeReport.setStoreAcquisitionCost(currentStoreAcqCost.add(orderCost));
-
-                // 2. 【新增】累加 B2B 採購專項成本
-                BigDecimal currentStorePurchaseCost = storeReport.getStorePurchaseCost() != null
+                // 1. 累加 B2B 採購專項成本
+                BigDecimal currentB2bCost = storeReport.getStorePurchaseCost() != null
                         ? storeReport.getStorePurchaseCost() : BigDecimal.ZERO;
-                storeReport.setStorePurchaseCost(currentStorePurchaseCost.add(orderCost));
+                storeReport.setStorePurchaseCost(currentB2bCost.add(orderCost));
 
-                // 3. 【新增】累加 B2B 採購單數 (筆數)
+                // 2. 累加 B2B 採購單數 (筆數)
                 Integer currentCompletedPOs = storeReport.getStoreCompletedPurchaseOrders() != null
                         ? storeReport.getStoreCompletedPurchaseOrders() : 0;
                 storeReport.setStoreCompletedPurchaseOrders(currentCompletedPOs + 1);
 
-                // 4. 【新增】累加 B2B 採購件數 (物理數量)
-                Integer currentPurchasedQty = storeReport.getStorePurchasedQuantity() != null
+                // 3. 累加 B2B 採購件數 (物理數量)
+                Integer currentB2bQty = storeReport.getStorePurchasedQuantity() != null
                         ? storeReport.getStorePurchasedQuantity() : 0;
-                storeReport.setStorePurchasedQuantity(currentPurchasedQty + orderQty);
+                storeReport.setStorePurchasedQuantity(currentB2bQty + orderQty);
 
-                // 5. 【新增】累加總入庫件數 (C2B + B2B 合併統計)
-                Integer currentAcquiredQty = storeReport.getStoreAcquiredQuantity() != null
-                        ? storeReport.getStoreAcquiredQuantity() : 0;
-                storeReport.setStoreAcquiredQuantity(currentAcquiredQty + orderQty);
+                // ★ 4. 【關鍵】同步刷新【綜合】總收購成本 (C2B + B2B)
+                BigDecimal currentC2bCost = storeReport.getStoreC2bAcquisitionCost() != null
+                        ? storeReport.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                storeReport.setStoreTotalAcquisitionCost(currentC2bCost.add(storeReport.getStorePurchaseCost()));
+
+                // ★ 5. 【關鍵】同步刷新【綜合】總入庫件數 (C2B + B2B)
+                Integer currentC2bQty = storeReport.getStoreC2bAcquiredQuantity() != null
+                        ? storeReport.getStoreC2bAcquiredQuantity() : 0;
+                storeReport.setStoreTotalAcquiredQuantity(currentC2bQty + storeReport.getStorePurchasedQuantity());
 
                 storeDailyReportRepository.save(storeReport);
             }

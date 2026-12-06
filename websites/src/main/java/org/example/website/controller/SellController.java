@@ -13,9 +13,11 @@ import org.example.website.dto.Result;
 import org.example.website.dto.SellApplicationDTO;
 import org.example.website.entity.OfflineStore;
 import org.example.website.entity.SellApplication;
+import org.example.website.entity.StoreDailyReport;
 import org.example.website.entity.User;
 import org.example.website.repository.OfflineStoreRepository;
 import org.example.website.repository.SellApplicationRepository;
+import org.example.website.repository.StoreDailyReportRepository;
 import org.example.website.repository.UserRepository;
 import org.example.website.service.DailyBusinessReportService;
 import org.example.website.service.FileStorageService;
@@ -32,6 +34,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.*;
 
 @Controller
@@ -45,17 +48,19 @@ public class SellController {
     private final UserRepository userRepository;
     private final OfflineStoreRepository offlineStoreRepository;
     private final DailyBusinessReportService dailyBusinessReportService;
+    private final StoreDailyReportRepository storeDailyReportRepository;
 
     public SellController(SellApplicationRepository sellApplicationRepository,
                           FileStorageService fileStorageService,
                           ObjectMapper objectMapper,
-                          UserRepository userRepository, OfflineStoreRepository offlineStoreRepository, DailyBusinessReportService dailyBusinessReportService) {
+                          UserRepository userRepository, OfflineStoreRepository offlineStoreRepository, DailyBusinessReportService dailyBusinessReportService, StoreDailyReportRepository storeDailyReportRepository) {
         this.sellApplicationRepository = sellApplicationRepository;
         this.userRepository = userRepository;
         this.fileStorageService = fileStorageService;
         this.objectMapper = objectMapper;
         this.offlineStoreRepository = offlineStoreRepository;
         this.dailyBusinessReportService = dailyBusinessReportService;
+        this.storeDailyReportRepository = storeDailyReportRepository;
     }
 
     /**
@@ -151,6 +156,33 @@ public class SellController {
             // 7. 增加當日新增出售申請數
             dailyBusinessReportService.incrementNewSellApplications();
 
+            // 如果申請關聯了門店，增加【該門店】的 storeNewSellApplications
+            if (saved.getStoreId() != null && !saved.getStoreId().isEmpty()) {
+                try {
+                    Long storeId = Long.parseLong(saved.getStoreId());
+                    LocalDate today = saved.getCreatedAt().toLocalDate();
+
+                    // 嘗試原子更新當天的新增申請數
+                    int updatedRows = storeDailyReportRepository.incrementStoreNewSellApplications(storeId, today);
+
+                    // 如果更新行數為 0，說明當天該門店的報表記錄還不存在，需要新建一條
+                    if (updatedRows == 0) {
+                        OfflineStore store = offlineStoreRepository.findById(storeId)
+                                .orElseThrow(() -> new RuntimeException("門店不存在"));
+
+                        StoreDailyReport newReport = new StoreDailyReport();
+                        newReport.setStore(store);          // 必須設置，否則違反 uk_store_date 唯一索引或導致 NPE
+                        newReport.setReportDate(today);
+                        newReport.setStoreNewSellApplications(1);
+                        storeDailyReportRepository.save(newReport);
+                    }
+                } catch (NumberFormatException e) {
+                    System.err.println("⚠️ 無效的門店ID格式，無法更新門店新申請數: " + saved.getStoreId());
+                } catch (Exception e) {
+                    System.err.println("⚠️ 更新門店新申請數失敗: " + e.getMessage());
+                    // 注意：這裡不要拋出異常，因為申請已經創建成功，報表統計失敗不應影響主業務流程
+                }
+            }
             // 8. 返回成功響應 (核心修改：主鍵 getter 從 getId() 改為 getApplicationId())
             Map<String, Object> data = new HashMap<>();
             data.put("sellId", saved.getApplicationId());

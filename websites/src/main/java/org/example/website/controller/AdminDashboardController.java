@@ -162,7 +162,7 @@ public class AdminDashboardController {
             totalPaidOrders += onlineOrderCount;
         }
 
-            // 2) 線下門店 —— 數據源：門店每日報表 storeItemsSold / storeOrders
+        // 2) 線下門店 —— 數據源：門店每日報表 storeItemsSold / storeOrders
         if (storeReports != null) {
             for (StoreDailyReport report : storeReports) {
                 int itemsSold = (report.getStoreItemsSold() != null) ? report.getStoreItemsSold() : 0;
@@ -187,69 +187,143 @@ public class AdminDashboardController {
             return Long.compare((long) b.get("itemCount"), (long) a.get("itemCount"));
         });
 
-        // ================= 7.5 今日收購成本渠道明細 =================
+        // ================= 7.5 今日收購成本渠道明細 (下面是有錯誤的） =================
         List<Map<String, Object>> acquisitionCostDetailsByChannel = new ArrayList<>();
         BigDecimal totalAcqCostForModal = BigDecimal.ZERO;
 
+        // A. 線上總倉收購成本 (通常線上只有 B2B 或統一歸類，這裡假設全部歸為 B2B/採購)
         if (onlineAcqCost.compareTo(BigDecimal.ZERO) > 0) {
             Map<String, Object> onlineMap = new HashMap<>();
             onlineMap.put("channelName", "線上總倉");
             onlineMap.put("acquisitionCost", onlineAcqCost);
+            // 【關鍵】線上無散客出售，故 c2bCost 為 0；b2bCost 等於總收購
+            onlineMap.put("c2bCost", BigDecimal.ZERO);
+            onlineMap.put("b2bCost", onlineAcqCost);
             onlineMap.put("orderCount", 0);
             acquisitionCostDetailsByChannel.add(onlineMap);
             totalAcqCostForModal = totalAcqCostForModal.add(onlineAcqCost);
         }
 
+        // B. 線下門店收購成本 (★ 核心修改：精確拆分 C2B 與 B2B)
         if (storeReports != null) {
             for (StoreDailyReport report : storeReports) {
-                BigDecimal storeAcqCost = report.getStoreAcquisitionCost() != null ? report.getStoreAcquisitionCost() : BigDecimal.ZERO;
-                if (storeAcqCost.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal storeTotalAcqCost = report.getStoreTotalAcquisitionCost() != null
+                        ? report.getStoreTotalAcquisitionCost()
+                        : BigDecimal.ZERO;
+
+                // 【精準取值】對應實體類的 store_c2b_acquisition_cost 和 store_purchase_cost
+                BigDecimal c2bCost = report.getStoreC2bAcquisitionCost() != null
+                        ? report.getStoreC2bAcquisitionCost()
+                        : BigDecimal.ZERO;
+                BigDecimal b2bCost = report.getStorePurchaseCost() != null
+                        ? report.getStorePurchaseCost()
+                        : BigDecimal.ZERO;
+
+                // 只要總成本大於 0 就顯示該門店
+                if (storeTotalAcqCost.compareTo(BigDecimal.ZERO) > 0) {
                     Map<String, Object> map = new HashMap<>();
                     map.put("channelName", report.getStore() != null ? report.getStore().getName() : "未知門店");
-                    map.put("acquisitionCost", storeAcqCost);
+                    map.put("acquisitionCost", storeTotalAcqCost);
+
+                    // 【關鍵】必須顯式放入這兩個 Key，防止前端 th:if 判斷時報錯
+                    map.put("c2bCost", c2bCost);
+                    map.put("b2bCost", b2bCost);
                     map.put("orderCount", 0);
+
                     acquisitionCostDetailsByChannel.add(map);
-                    totalAcqCostForModal = totalAcqCostForModal.add(storeAcqCost);
+                    totalAcqCostForModal = totalAcqCostForModal.add(storeTotalAcqCost);
                 }
             }
         }
 
+        // 排序邏輯：線上總倉置頂，其餘按總金額降序
         acquisitionCostDetailsByChannel.sort((a, b) -> {
             if ("線上總倉".equals(a.get("channelName"))) return -1;
             if ("線上總倉".equals(b.get("channelName"))) return 1;
             return ((BigDecimal) b.get("acquisitionCost")).compareTo((BigDecimal) a.get("acquisitionCost"));
         });
 
-        // ================= 8. 退款比率與門店退款明細 =================
+        // ================= 8. 退款比率與門店退款明細 (深度優化版) =================
         String refundRatio = "0.00";
         if (todayTotalGmv.compareTo(BigDecimal.ZERO) > 0) {
             BigDecimal ratio = totalRefund.divide(todayTotalGmv, 4, RoundingMode.HALF_UP).multiply(new BigDecimal("100"));
             refundRatio = ratio.setScale(2, RoundingMode.HALF_UP).toPlainString();
         }
 
-        List<Map<String, Object>> refundDetailsByStore = new ArrayList<>();
+        // 【新增】構建包含線上和線下的完整退款明細列表
+        List<Map<String, Object>> fullRefundDetails = new ArrayList<>();
         BigDecimal totalRefundAmountForModal = BigDecimal.ZERO;
         int totalRefundCountForModal = 0;
 
+        // ★ 新增：用於存儲合計值的變量
+        BigDecimal totalPureRefundForModal = BigDecimal.ZERO;
+        BigDecimal totalExchangeDeductionForModal = BigDecimal.ZERO;
+
+        // A. 添加線上總倉退款數據 (使用報表精確字段)
+        if (onlineRefund.compareTo(BigDecimal.ZERO) > 0) {
+            Map<String, Object> onlineMap = new HashMap<>();
+            onlineMap.put("storeName", "線上總倉");
+            onlineMap.put("isActive", true);
+
+            // 核心指標拆分
+            onlineMap.put("refundAmount", onlineRefund);
+
+            BigDecimal pureRefund = todayReport.getOnlinePureRefundAmount() != null ? todayReport.getOnlinePureRefundAmount() : BigDecimal.ZERO;
+            BigDecimal exchangeDeduct = todayReport.getOnlineExchangeDeductionAmount() != null ? todayReport.getOnlineExchangeDeductionAmount() : BigDecimal.ZERO;
+
+            onlineMap.put("pureRefundAmount", pureRefund);
+            onlineMap.put("exchangeDeductionAmount", exchangeDeduct);
+
+            // 線上現在有準確的件數了
+            Integer onlineCount = todayReport.getOnlineRefundCount() != null ? todayReport.getOnlineRefundCount() : 0;
+            onlineMap.put("refundCount", onlineCount);
+
+            fullRefundDetails.add(onlineMap);
+            totalRefundAmountForModal = totalRefundAmountForModal.add(onlineRefund);
+            totalRefundCountForModal += onlineCount;
+
+            // ★ 累加合計
+            totalPureRefundForModal = totalPureRefundForModal.add(pureRefund);
+            totalExchangeDeductionForModal = totalExchangeDeductionForModal.add(exchangeDeduct);
+        }
+
+        // B. 添加線下門店退款數據 (同樣進行三維拆分)
         if (storeReports != null) {
             for (StoreDailyReport report : storeReports) {
                 BigDecimal refundAmt = report.getStoreRefundAmount() != null ? report.getStoreRefundAmount() : BigDecimal.ZERO;
+                BigDecimal pureRefundAmt = report.getStorePureRefundAmount() != null ? report.getStorePureRefundAmount() : BigDecimal.ZERO;
+                BigDecimal exchangeDeductAmt = report.getStoreExchangeDeductionAmount() != null ? report.getStoreExchangeDeductionAmount() : BigDecimal.ZERO;
                 Integer refundCnt = report.getStoreRefundCount() != null ? report.getStoreRefundCount() : 0;
 
                 if (refundAmt.compareTo(BigDecimal.ZERO) > 0 || refundCnt > 0) {
                     Map<String, Object> map = new HashMap<>();
                     map.put("storeName", report.getStore() != null ? report.getStore().getName() : "未知門店");
                     map.put("isActive", report.getStore() != null ? report.getStore().getIsActive() : true);
-                    map.put("refundAmount", refundAmt);
-                    map.put("refundCount", refundCnt);
-                    refundDetailsByStore.add(map);
 
+                    // 傳遞細分數據給前端
+                    map.put("refundAmount", refundAmt);           // 總賬面退款
+                    map.put("pureRefundAmount", pureRefundAmt);   // 實際退還給顧客的現金
+                    map.put("exchangeDeductionAmount", exchangeDeductAmt); // 換貨時舊錶抵扣的金額
+                    map.put("refundCount", refundCnt);            // 退貨/換貨總件數
+
+                    fullRefundDetails.add(map);
                     totalRefundAmountForModal = totalRefundAmountForModal.add(refundAmt);
                     totalRefundCountForModal += refundCnt;
+
+                    // ★ 累加合計
+                    totalPureRefundForModal = totalPureRefundForModal.add(pureRefundAmt);
+                    totalExchangeDeductionForModal = totalExchangeDeductionForModal.add(exchangeDeductAmt);
                 }
             }
         }
-        refundDetailsByStore.sort((a, b) -> ((BigDecimal) b.get("refundAmount")).compareTo((BigDecimal) a.get("refundAmount")));
+
+        // 排序邏輯保持不變.
+        fullRefundDetails.sort((a, b) -> {
+            if ("線上總倉".equals(a.get("storeName"))) return -1;
+            if ("線上總倉".equals(b.get("storeName"))) return 1;
+            return ((BigDecimal) b.get("refundAmount")).compareTo((BigDecimal) a.get("refundAmount"));
+        });
+
 
         // ================= 9. 今日新增用戶數 與昨日漲跌幅 =================
         // 【核心修改】：直接從 DailyBusinessReport 獲取，移除 userRepository 的查詢
@@ -282,9 +356,14 @@ public class AdminDashboardController {
         model.addAttribute("todayRefundAmount", totalRefund);
         model.addAttribute("refundRatio", refundRatio);
         model.addAttribute("refundRatioValue", Double.parseDouble(refundRatio));
-        model.addAttribute("refundDetailsByStore", refundDetailsByStore);
+        // model.addAttribute("refundDetailsByStore", refundDetailsByStore);
+        model.addAttribute("fullRefundDetails", fullRefundDetails);
         model.addAttribute("totalRefundAmountForModal", totalRefundAmountForModal);
         model.addAttribute("totalRefundCountForModal", totalRefundCountForModal);
+        model.addAttribute("totalRefundAmountForModal", totalRefundAmountForModal);
+        model.addAttribute("totalRefundCountForModal", totalRefundCountForModal);
+        model.addAttribute("totalPureRefundForModal",totalPureRefundForModal);
+        model.addAttribute("totalExchangeDeductionForModal", totalExchangeDeductionForModal);
 
         // 10.2 財務明細 Modal 數據
         model.addAttribute("onlineRefund", onlineRefund);
@@ -292,6 +371,7 @@ public class AdminDashboardController {
         model.addAttribute("offlineRefund", offlineRefund);
         model.addAttribute("offlineAcqCost", offlineAcqCost);
         model.addAttribute("showProfitDetailBtn", todayTotalGmv.compareTo(todayGrossProfit) != 0);
+        model.addAttribute("todayAcquisitionCost", totalAcqCost);
         model.addAttribute("todayAcquisitionCost", totalAcqCost);
 
         // 10.3 訂單量與渠道 Modal 數據
