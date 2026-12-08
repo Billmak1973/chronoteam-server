@@ -13,10 +13,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Controller
@@ -187,37 +184,42 @@ public class AdminDashboardController {
             return Long.compare((long) b.get("itemCount"), (long) a.get("itemCount"));
         });
 
-        // ================= 7.5 今日收購成本渠道明細 (下面是有錯誤的） =================
+        // ================= 7.5 今日收購成本渠道明細 (修復版) =================
         List<Map<String, Object>> acquisitionCostDetailsByChannel = new ArrayList<>();
         BigDecimal totalAcqCostForModal = BigDecimal.ZERO;
 
-        // A. 線上總倉收購成本 (通常線上只有 B2B 或統一歸類，這裡假設全部歸為 B2B/採購)
+        // A. 線上總倉收購成本 (保持不變)
         if (onlineAcqCost.compareTo(BigDecimal.ZERO) > 0) {
             Map<String, Object> onlineMap = new HashMap<>();
             onlineMap.put("channelName", "線上總倉");
             onlineMap.put("acquisitionCost", onlineAcqCost);
-            // 【關鍵】線上無散客出售，故 c2bCost 為 0；b2bCost 等於總收購
-            onlineMap.put("c2bCost", BigDecimal.ZERO);
-            onlineMap.put("b2bCost", onlineAcqCost);
+            onlineMap.put("c2bCost", BigDecimal.ZERO); // 線上默認為0
+            onlineMap.put("b2bCost", onlineAcqCost);   // 線上視為B2B採購
             onlineMap.put("orderCount", 0);
             acquisitionCostDetailsByChannel.add(onlineMap);
             totalAcqCostForModal = totalAcqCostForModal.add(onlineAcqCost);
         }
 
-        // B. 線下門店收購成本 (★ 核心修改：精確拆分 C2B 與 B2B)
+        // B. 線下門店收購成本 (★ 核心修復：精確拆分 C2B 與 B2B)
         if (storeReports != null) {
             for (StoreDailyReport report : storeReports) {
+                // 1. 獲取總成本
                 BigDecimal storeTotalAcqCost = report.getStoreTotalAcquisitionCost() != null
-                        ? report.getStoreTotalAcquisitionCost()
-                        : BigDecimal.ZERO;
+                        ? report.getStoreTotalAcquisitionCost() : BigDecimal.ZERO;
 
-                // 【精準取值】對應實體類的 store_c2b_acquisition_cost 和 store_purchase_cost
+                // 2. 【關鍵】獲取拆分後的 C2B (散客出售) 和 B2B (供應商採購)
+                // 請務必確認 StoreDailyReport 實體類中有這兩個 getter 方法！
                 BigDecimal c2bCost = report.getStoreC2bAcquisitionCost() != null
-                        ? report.getStoreC2bAcquisitionCost()
-                        : BigDecimal.ZERO;
+                        ? report.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+
                 BigDecimal b2bCost = report.getStorePurchaseCost() != null
-                        ? report.getStorePurchaseCost()
-                        : BigDecimal.ZERO;
+                        ? report.getStorePurchaseCost() : BigDecimal.ZERO;
+
+                // 【調試用】如果這裡打印出來都是 0，說明你的 Service 層沒有往數據庫寫入這兩個字段的值
+                System.out.println("門店: " + report.getStore().getName() +
+                        " | C2B: " + c2bCost +
+                        " | B2B: " + b2bCost +
+                        " | Total: " + storeTotalAcqCost);
 
                 // 只要總成本大於 0 就顯示該門店
                 if (storeTotalAcqCost.compareTo(BigDecimal.ZERO) > 0) {
@@ -225,7 +227,7 @@ public class AdminDashboardController {
                     map.put("channelName", report.getStore() != null ? report.getStore().getName() : "未知門店");
                     map.put("acquisitionCost", storeTotalAcqCost);
 
-                    // 【關鍵】必須顯式放入這兩個 Key，防止前端 th:if 判斷時報錯
+                    // 【修復點】確保 Key 的名稱與前端完全一致，且值不為 null
                     map.put("c2bCost", c2bCost);
                     map.put("b2bCost", b2bCost);
                     map.put("orderCount", 0);
@@ -242,6 +244,9 @@ public class AdminDashboardController {
             if ("線上總倉".equals(b.get("channelName"))) return 1;
             return ((BigDecimal) b.get("acquisitionCost")).compareTo((BigDecimal) a.get("acquisitionCost"));
         });
+
+        model.addAttribute("acquisitionCostDetailsByChannel", acquisitionCostDetailsByChannel);
+        model.addAttribute("totalAcqCostForModal", totalAcqCostForModal);
 
         // ================= 8. 退款比率與門店退款明細 (深度優化版) =================
         String refundRatio = "0.00";
@@ -422,6 +427,16 @@ public class AdminDashboardController {
 
         try {
             switch (mode) {
+
+                // 【新增】全平台總營收模式
+                case "ALL": {
+                    Map<LocalDate, BigDecimal> totalGmvMap = colMap(
+                            mapByDate(dailyReportRepo.findDailyTotalGmvBetween(startDate, endDate)),
+                            1 // 假設返回的 Object[] 中索引 1 是 total_gmv
+                    );
+                    seriesList.add(buildSeries("全平台總營收", dateList, totalGmvMap));
+                    break;
+                }
                 // ===== 對比模式（雙線）=====
                 case "ONLINE_VS_OFFLINE": {
                     Map<LocalDate, Object[]> m = mapByDate(dailyReportRepo.findDailyRevenueBetween(startDate, endDate));
@@ -564,7 +579,20 @@ public class AdminDashboardController {
                 Map<String, Map<LocalDate, Integer>> storeDataMap = new HashMap<>();
                 for (Object[] row : storeRawData) {
                     String sId = (String) row[0];
-                    LocalDate date = (LocalDate) row[1];
+
+                    // 【修復】安全地將 java.sql.Date 轉換為 java.time.LocalDate
+                    Object dateObj = row[1];
+                    LocalDate date;
+                    if (dateObj instanceof java.sql.Date) {
+                        // 使用 toLocalDate() 而不是 toInstant()
+                        date = ((java.sql.Date) dateObj).toLocalDate();
+                    } else if (dateObj instanceof LocalDate) {
+                        date = (LocalDate) dateObj;
+                    } else {
+                        // 兜底處理：如果是其他類型，嘗試解析字符串
+                        date = LocalDate.parse(dateObj.toString());
+                    }
+
                     Long count = (Long) row[2];
                     storeDataMap.computeIfAbsent(sId, k -> new HashMap<>()).put(date, count.intValue());
                 }
@@ -641,6 +669,9 @@ public class AdminDashboardController {
 
         try {
             switch (mode) {
+                case "ALL":
+                    seriesList.add(buildTotalSeries("全平臺總計", dateList, dailyMap));
+                    break;
                 case "ONLINE_VS_OFFLINE":
                     seriesList.add(buildDailySeries("線上總倉", dateList, dailyMap, true));
                     seriesList.add(buildDailySeries("線下門店 (合計)", dateList, dailyMap, false));
@@ -678,6 +709,30 @@ public class AdminDashboardController {
         response.put("dates", dates);
         response.put("series", seriesList); // 每個元素: {name, orderCounts, itemCounts}
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * 構建全平臺訂單量 Series (使用 total_orders 和 total_items_sold)
+     */
+    private Map<String, Object> buildTotalSeries(String name, List<LocalDate> dates, Map<LocalDate, DailyBusinessReport> dailyMap) {
+        List<Integer> orderCounts = new ArrayList<>();
+        List<Integer> itemCounts = new ArrayList<>();
+
+        for (LocalDate d : dates) {
+            DailyBusinessReport r = dailyMap.getOrDefault(d, new DailyBusinessReport());
+            // 使用 total 字段
+            Integer o = r.getTotalOrders();
+            Integer i = r.getTotalItemsSold();
+
+            orderCounts.add(o != null ? o : 0);
+            itemCounts.add(i != null ? i : 0);
+        }
+
+        Map<String, Object> s = new HashMap<>();
+        s.put("name", name);
+        s.put("orderCounts", orderCounts);
+        s.put("itemCounts", itemCounts);
+        return s;
     }
 
     // ===== 私有 helper =====
@@ -719,4 +774,126 @@ public class AdminDashboardController {
         s.put("itemCounts", itemCounts);
         return s;
     }
+
+    /**
+     * API: 獲取售後退款趨勢數據 (雙Y軸版：金額 + 件數)
+     */
+    @GetMapping("/api/dashboard/refund-trend")
+    @ResponseBody
+    public ResponseEntity<?> getRefundTrend(
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @org.springframework.web.bind.annotation.RequestParam LocalDate endDate,
+            @org.springframework.web.bind.annotation.RequestParam String mode // ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE
+    ) {
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
+        }
+
+        try {
+            // 1. 查詢指定日期範圍內的日報表
+            List<DailyBusinessReport> reports = dailyReportRepo.findByReportDateBetween(startDate, endDate);
+            reports.sort(Comparator.comparing(DailyBusinessReport::getReportDate));
+
+            // 2. 構建連續日期標籤序列 (X軸)，確保前端圖表不會斷層
+            List<String> dates = new ArrayList<>();
+            LocalDate curr = startDate;
+            while (!curr.isAfter(endDate)) {
+                dates.add(curr.toString());
+                curr = curr.plusDays(1);
+            }
+
+            // 3. 將數據轉換為 Map<LocalDate, Report> 以便 O(1) 查找
+            Map<LocalDate, DailyBusinessReport> reportMap = reports.stream()
+                    .collect(Collectors.toMap(DailyBusinessReport::getReportDate, r -> r));
+
+            List<Map<String, Object>> seriesList = new ArrayList<>();
+
+            // === 輔助函數 A：提取退款金額 ===
+            java.util.function.Function<LocalDate, BigDecimal> getAmountValue = (date) -> {
+                DailyBusinessReport r = reportMap.get(date);
+                if (r == null) return BigDecimal.ZERO;
+                switch (mode) {
+                    case "ONLINE_ONLY": return r.getOnlineRefundAmount() != null ? r.getOnlineRefundAmount() : BigDecimal.ZERO;
+                    case "OFFLINE_ONLY": return r.getOfflineRefundAmount() != null ? r.getOfflineRefundAmount() : BigDecimal.ZERO;
+                    case "TOTAL_ONLY": return r.getTotalRefundAmount() != null ? r.getTotalRefundAmount() : BigDecimal.ZERO;
+                    default: return BigDecimal.ZERO;
+                }
+            };
+
+            // === 輔助函數 B：提取退款件數 (新增) ===
+            java.util.function.Function<LocalDate, Integer> getCountValue = (date) -> {
+                DailyBusinessReport r = reportMap.get(date);
+                if (r == null) return 0;
+                switch (mode) {
+                    case "ONLINE_ONLY": return r.getOnlineRefundCount() != null ? r.getOnlineRefundCount() : 0;
+                    case "OFFLINE_ONLY": return r.getOfflineRefundCount() != null ? r.getOfflineRefundCount() : 0;
+                    case "TOTAL_ONLY": return r.getTotalRefundCount() != null ? r.getTotalRefundCount() : 0;
+                    default: return 0;
+                }
+            };
+
+            // 4. 根據模式構建 Series
+            if ("ONLINE_VS_OFFLINE".equals(mode)) {
+                // --- 線上系列 ---
+                List<BigDecimal> onlineAmounts = dates.stream()
+                        .map(d -> getAmountValue.apply(LocalDate.parse(d)))
+                        .collect(Collectors.toList());
+                List<Integer> onlineCounts = dates.stream()
+                        .map(d -> getCountValue.apply(LocalDate.parse(d)))
+                        .collect(Collectors.toList());
+                seriesList.add(buildSeries("線上總退款", dates, onlineAmounts, onlineCounts));
+
+                // --- 線下系列 ---
+                List<BigDecimal> offlineAmounts = dates.stream()
+                        .map(d -> getAmountValue.apply(LocalDate.parse(d)))
+                        .collect(Collectors.toList());
+                List<Integer> offlineCounts = dates.stream()
+                        .map(d -> getCountValue.apply(LocalDate.parse(d)))
+                        .collect(Collectors.toList());
+                seriesList.add(buildSeries("線下總退款", dates, offlineAmounts, offlineCounts));
+
+            } else {
+                // --- 單一系列 ---
+                List<BigDecimal> singleAmounts = dates.stream()
+                        .map(d -> getAmountValue.apply(LocalDate.parse(d)))
+                        .collect(Collectors.toList());
+                List<Integer> singleCounts = dates.stream()
+                        .map(d -> getCountValue.apply(LocalDate.parse(d)))
+                        .collect(Collectors.toList());
+
+                String name = "";
+                if ("ONLINE_ONLY".equals(mode)) name = "線上總退款";
+                else if ("OFFLINE_ONLY".equals(mode)) name = "線下總退款";
+                else if ("TOTAL_ONLY".equals(mode)) name = "全平台總退款";
+
+                seriesList.add(buildSeries(name, dates, singleAmounts, singleCounts));
+            }
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("dates", dates);
+            response.put("series", seriesList);
+
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * 構建 Series 對象 (包含金額與件數)
+     */
+    private Map<String, Object> buildSeries(String name, List<String> dates,
+                                            List<BigDecimal> amountData, List<Integer> countData) {
+        Map<String, Object> s = new HashMap<>();
+        s.put("name", name);
+        s.put("data", amountData);      // 對應左 Y 軸：退款金額 (HK$)
+        s.put("countData", countData);  // 對應右 Y 軸：退款件數 (宗)
+        return s;
+    }
+
 }

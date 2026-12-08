@@ -575,18 +575,18 @@
                                     HK$ <span
                                         th:text="${todayRefundAmount != null ? #numbers.formatDecimal(todayRefundAmount, 1, 'COMMA', 0, 'POINT') : '0'}">0</span>
                                     <span th:if="${refundRatioValue != null && refundRatioValue > 10}"
-                                          class="trend-down">
+                                        class="trend-down">
                                         <i class="fas fa-exclamation-triangle"></i>
                                         <span th:text="${refundRatio}">0</span>%
                                     </span>
                                 </h4>
                                 <!-- 修改處：確保 totalRefundAmountForModal 大於 0 時顯示按鈕 -->
                                 <button
-                                        th:if="${totalRefundAmountForModal != null and totalRefundAmountForModal.compareTo(T(java.math.BigDecimal).ZERO) > 0}"
-                                        onclick="openRefundDetailsModal()"
-                                        style="width: 100%; margin-top: 0.8rem; padding: 0.5rem; background: rgba(220, 53, 69, 0.1); border: 1px dashed #dc3545; color: #dc3545; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: all 0.3s; display: flex; align-items: center; justify-content: center; gap: 0.4rem;"
-                                        onmouseover="this.style.background='rgba(220, 53, 69, 0.2)'"
-                                        onmouseout="this.style.background='rgba(220, 53, 69, 0.1)'">
+                                    th:if="${totalRefundAmountForModal != null and totalRefundAmountForModal.compareTo(T(java.math.BigDecimal).ZERO) > 0}"
+                                    onclick="openRefundDetailsModal()"
+                                    style="width: 100%; margin-top: 0.8rem; padding: 0.5rem; background: rgba(220, 53, 69, 0.1); border: 1px dashed #dc3545; color: #dc3545; border-radius: 6px; cursor: pointer; font-size: 0.8rem; font-weight: 600; transition: all 0.3s; display: flex; align-items: center; justify-content: center; gap: 0.4rem;"
+                                    onmouseover="this.style.background='rgba(220, 53, 69, 0.2)'"
+                                    onmouseout="this.style.background='rgba(220, 53, 69, 0.1)'">
                                     <i class="fas fa-list-ul"></i> 查看退款明細 (含線上)
                                 </button>
                             </div>
@@ -651,15 +651,20 @@
                             onclick="switchChartPanel('applications')">
                             <i class="fas fa-chart-line"></i> 出售申請趨勢分析
                         </button>
-                        <button type="button" class="chart-tab-btn" data-chart-panel="orders" onclick="switchChartPanel('orders')">
+                        <button type="button" class="chart-tab-btn" data-chart-panel="orders"
+                            onclick="switchChartPanel('orders')">
                             <i class="fas fa-shopping-cart"></i> 訂單量趨勢分析
                         </button>
-                        <!-- 🌟 以後新增圖表，在這裡加按鈕即可，例如：
-                        <button type="button" class="chart-tab-btn" data-chart-panel="brand"
-                                onclick="switchChartPanel('brand')">
-                            <i class="fas fa-crown"></i> 品牌貢獻度
+                        <button type="button" class="chart-tab-btn" data-chart-panel="refund"
+                            onclick="switchChartPanel('refund')">
+                            <i class="fas fa-undo-alt"></i> 售後退款明細
                         </button>
-                        -->
+                        <!-- 🌟 以後新增圖表，在這裡加按鈕即可，例如：
+                    <button type="button" class="chart-tab-btn" data-chart-panel="brand"
+                            onclick="switchChartPanel('brand')">
+                        <i class="fas fa-crown"></i> 品牌貢獻度
+                    </button>
+                    -->
                     </div>
                     <!-- ==================== 圖表面板 1：營收對比分析 (直柱圖) ==================== -->
                     <div id="chartPanel-revenue" class="chart-panel active" data-chart-panel="revenue">
@@ -685,10 +690,11 @@
                             </div>
                             <div>
                                 <label
-                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">選擇模式</label>
                                 <select id="chartCompareMode" class="form-control"
                                     style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 180px;"
                                     onchange="toggleStoreSelectors()">
+                                    <option value="ALL">全平台總營收 (Total GMV)</option>
                                     <option value="ONLINE_VS_OFFLINE">線上總倉 vs 線下門店(合計)</option>
                                     <option value="ONLINE_VS_STORE">線上總倉 vs 指定門店</option>
                                     <option value="STORE_VS_STORE">指定門店 vs 指定門店</option>
@@ -723,39 +729,48 @@
 
                     <!-- ==================== 圖表面板 2：出售申請趨勢分析 (多門店對比版) ==================== -->
                     <div id="chartPanel-applications" class="chart-panel" data-chart-panel="applications">
-                        <h4 style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
+                        <h4
+                            style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
                             <i class="fas fa-chart-line" style="color: var(--gold);"></i> 出售申請趨勢分析 (支持多門店對比)
                         </h4>
 
                         <!-- 篩選控制面板 -->
-                        <div style="display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
+                        <div
+                            style="display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
 
                             <!-- 左側：日期選擇 -->
                             <div style="display: flex; gap: 1rem; align-items: flex-end;">
                                 <div>
-                                    <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
-                                    <input type="date" id="appStartDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                    <label
+                                        style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
+                                    <input type="date" id="appStartDate" class="form-control"
+                                        style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                                 </div>
                                 <div>
-                                    <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
-                                    <input type="date" id="appEndDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                    <label
+                                        style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
+                                    <input type="date" id="appEndDate" class="form-control"
+                                        style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                                 </div>
                             </div>
 
                             <!-- 右側：門店多選區 (核心新增) -->
                             <div style="flex: 1; min-width: 300px;">
-                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.5rem; font-weight: 600;">
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.5rem; font-weight: 600;">
                                     <i class="fas fa-store" style="color: var(--gold);"></i> 選擇對比門店 (可多選，不勾選則僅顯示全平台)
                                 </label>
                                 <!-- 這裡由 JS 動態填充 Checkbox -->
-                                <div id="appStoreCheckboxes" style="display: flex; flex-wrap: wrap; gap: 0.8rem; max-height: 120px; overflow-y: auto; padding: 0.5rem; background: white; border: 1px solid #e9ecef; border-radius: 6px;">
+                                <div id="appStoreCheckboxes"
+                                    style="display: flex; flex-wrap: wrap; gap: 0.8rem; max-height: 120px; overflow-y: auto; padding: 0.5rem; background: white; border: 1px solid #e9ecef; border-radius: 6px;">
                                     <span style="color: #adb5bd; font-size: 0.85rem;">加載門店列表中...</span>
                                 </div>
                             </div>
 
                             <!-- 按鈕 -->
                             <div style="align-self: flex-end;">
-                                <button onclick="loadApplicationsChart()" class="btn btn-primary" style="padding: 0.6rem 1.5rem; height: 42px;">
+                                <button onclick="loadApplicationsChart()" class="btn btn-primary"
+                                    style="padding: 0.6rem 1.5rem; height: 42px;">
                                     <i class="fas fa-sync-alt"></i> 生成圖表
                                 </button>
                             </div>
@@ -767,22 +782,32 @@
 
                     <!-- ==================== 圖表面板 3：訂單量趨勢分析 (雙軸圖) ==================== -->
                     <div id="chartPanel-orders" class="chart-panel" data-chart-panel="orders">
-                        <h4 style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
+                        <h4
+                            style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
                             <i class="fas fa-shopping-cart" style="color: var(--gold);"></i> 訂單量趨勢分析 (雙軸對比圖)
                         </h4>
 
-                        <div style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
+                        <div
+                            style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
                             <div>
-                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
-                                <input type="date" id="orderStartDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
+                                <input type="date" id="orderStartDate" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                             </div>
                             <div>
-                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
-                                <input type="date" id="orderEndDate" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
+                                <input type="date" id="orderEndDate" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                             </div>
                             <div>
-                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
-                                <select id="orderCompareMode" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 200px;" onchange="toggleOrderStoreSelectors()">
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
+                                <select id="orderCompareMode" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 200px;"
+                                    onchange="toggleOrderStoreSelectors()">
+                                    <option value="ALL">全平臺訂單量 (Total)</option>
                                     <option value="ONLINE_VS_OFFLINE">線上總倉 vs 線下門店(合計)</option>
                                     <option value="ONLINE_VS_STORE">線上總倉 vs 指定門店</option>
                                     <option value="STORE_VS_STORE">指定門店 vs 指定門店</option>
@@ -792,19 +817,70 @@
                                 </select>
                             </div>
                             <div id="orderStore1Selector" style="display: none;">
-                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">門店 A</label>
-                                <select id="orderStoreId1" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;"></select>
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">門店
+                                    A</label>
+                                <select id="orderStoreId1" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;"></select>
                             </div>
                             <div id="orderStore2Selector" style="display: none;">
-                                <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">門店 B</label>
-                                <select id="orderStoreId2" class="form-control" style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;"></select>
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">門店
+                                    B</label>
+                                <select id="orderStoreId2" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;"></select>
                             </div>
-                            <button onclick="loadOrderChart()" class="btn btn-primary" style="padding: 0.5rem 1.5rem; height: 38px;">
+                            <button onclick="loadOrderChart()" class="btn btn-primary"
+                                style="padding: 0.5rem 1.5rem; height: 38px;">
                                 <i class="fas fa-sync-alt"></i> 生成圖表
                             </button>
                         </div>
 
                         <div id="orderChartContainer" style="width: 100%; height: 450px;"></div>
+                    </div>
+
+
+                    <div id="chartPanel-refund" class="chart-panel" data-chart-panel="refund">
+                        <h4
+                            style="margin-bottom: 1.2rem; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
+                            <i class="fas fa-undo-alt" style="color: #dc3545;"></i> 售後退款趨勢分析
+                        </h4>
+
+                        <!-- 篩選控制面板 -->
+                        <div
+                            style="display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1.5rem; padding: 1rem; background: #f8f9fa; border-radius: 8px;">
+                            <div>
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">開始日期</label>
+                                <input type="date" id="refundStartDate" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                            </div>
+                            <div>
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">結束日期</label>
+                                <input type="date" id="refundEndDate" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
+                            </div>
+                            <div>
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
+                                <select id="refundCompareMode" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 180px;">
+                                    <!-- 【核心要求】第一個選項是僅線上總倉 -->
+                                    <option value="ONLINE_ONLY">僅線上總倉</option>
+                                    <option value="OFFLINE_ONLY">僅線下門店(合計)</option>
+                                    <option value="TOTAL_ONLY">全平台匯總</option>
+                                    <option value="ONLINE_VS_OFFLINE">線上 vs 線下對比</option>
+                                </select>
+                            </div>
+                            <button onclick="loadRefundChart()" class="btn btn-primary"
+                                style="padding: 0.5rem 1.5rem; height: 38px;">
+                                <i class="fas fa-sync-alt"></i> 生成圖表
+                            </button>
+                        </div>
+
+                        <!-- ECharts 圖表容器 -->
+                        <div id="refundChartContainer" style="width: 100%; height: 450px;"></div>
                     </div>
                 </div>
             </div>
@@ -815,19 +891,19 @@
     <div id="profitDetailModal" class="custom-modal-overlay" style="display: none; z-index: 9999;">
         <div class="custom-modal-box" style="max-width: 700px; max-height: 85vh; overflow-y: auto; text-align: left;">
             <div
-                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 2px solid #f1f3f5; padding-bottom: 1rem;">
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 2px solid #f1f3f5; padding-bottom: 1rem;">
                 <h3 style="margin: 0; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
                     <i class="fas fa-calculator" style="color: var(--gold);"></i> 今日毛利潤構成分析
                 </h3>
                 <button onclick="closeProfitModal()"
-                        style="background: none; border: none; font-size: 1.5rem; color: var(--gray); cursor: pointer;">&times;</button>
+                    style="background: none; border: none; font-size: 1.5rem; color: var(--gray); cursor: pointer;">&times;</button>
             </div>
 
             <!-- 1. 線上平台區塊 -->
             <div
-                    style="background: #f8f9fa; padding: 1.2rem; border-radius: 10px; margin-bottom: 1.5rem; border-left: 4px solid #007bff;">
+                style="background: #f8f9fa; padding: 1.2rem; border-radius: 10px; margin-bottom: 1.5rem; border-left: 4px solid #007bff;">
                 <h4 style="margin: 0 0 1rem 0; color: var(--primary); font-size: 1rem;"><i class="fas fa-laptop"
-                                                                                           style="color: #007bff; margin-right: 0.5rem;"></i> 線上平台業績</h4>
+                        style="color: #007bff; margin-right: 0.5rem;"></i> 線上平台業績</h4>
                 <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; text-align: center;">
                     <div>
                         <div style="font-size: 0.8rem; color: var(--gray);">營業額</div>
@@ -851,46 +927,46 @@
 
             <!-- 2. 線下門店區塊 (逐店展示) -->
             <div
-                    style="background: #f8f9fa; padding: 1.2rem; border-radius: 10px; margin-bottom: 1.5rem; border-left: 4px solid var(--gold);">
+                style="background: #f8f9fa; padding: 1.2rem; border-radius: 10px; margin-bottom: 1.5rem; border-left: 4px solid var(--gold);">
                 <h4 style="margin: 0 0 1rem 0; color: var(--primary); font-size: 1rem;"><i class="fas fa-store"
-                                                                                           style="color: var(--gold); margin-right: 0.5rem;"></i> 線下門店業績明細</h4>
+                        style="color: var(--gold); margin-right: 0.5rem;"></i> 線下門店業績明細</h4>
 
                 <!-- 門店列表表格 -->
                 <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-bottom: 1rem;">
                     <thead>
-                    <tr style="border-bottom: 2px solid #dee2e6; color: var(--gray);">
-                        <th style="text-align: left; padding: 0.5rem;">門店名稱</th>
-                        <th style="text-align: right; padding: 0.5rem;">營業額</th>
-                        <th style="text-align: right; padding: 0.5rem;">退款</th>
-                        <th style="text-align: right; padding: 0.5rem;">收購成本</th>
-                    </tr>
+                        <tr style="border-bottom: 2px solid #dee2e6; color: var(--gray);">
+                            <th style="text-align: left; padding: 0.5rem;">門店名稱</th>
+                            <th style="text-align: right; padding: 0.5rem;">營業額</th>
+                            <th style="text-align: right; padding: 0.5rem;">退款</th>
+                            <th style="text-align: right; padding: 0.5rem;">收購成本</th>
+                        </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="report : ${storeReports}" style="border-bottom: 1px solid #e9ecef;">
-                        <td style="padding: 0.6rem 0.5rem; font-weight: 600;"
-                            th:text="${report.store != null ? report.store.name : '未知門店'}">門店名</td>
-                        <td style="padding: 0.6rem 0.5rem; text-align: right; color: var(--primary);"
-                            th:text="'HK$ ' + ${#numbers.formatDecimal(report.storeGmv != null ? report.storeGmv : 0, 1, 'COMMA', 2, 'POINT')}">
-                            0</td>
-                        <td style="padding: 0.6rem 0.5rem; text-align: right; color: #dc3545;"
-                            th:text="'- HK$ ' + ${#numbers.formatDecimal(report.storeRefundAmount != null ? report.storeRefundAmount : 0, 1, 'COMMA', 2, 'POINT')}">
-                            0</td>
-                        <!-- 【修復】去掉了多餘的 .report，直接訪問 report.storeTotalAcquisitionCost -->
-                        <td style="padding: 0.6rem 0.5rem; text-align: right; color: #fd7e14;"
-                            th:text="'- HK$ ' + ${#numbers.formatDecimal(report.storeTotalAcquisitionCost != null ? report.storeTotalAcquisitionCost : 0, 1, 'COMMA', 2, 'POINT')}">
-                            0</td>
-                    </tr>
-                    <!-- 如果沒有門店數據時的提示 -->
-                    <tr th:if="${storeReports == null or storeReports.isEmpty()}">
-                        <td colspan="4" style="text-align: center; padding: 2rem; color: var(--gray);">今日暫無線下門店交易記錄
-                        </td>
-                    </tr>
+                        <tr th:each="report : ${storeReports}" style="border-bottom: 1px solid #e9ecef;">
+                            <td style="padding: 0.6rem 0.5rem; font-weight: 600;"
+                                th:text="${report.store != null ? report.store.name : '未知門店'}">門店名</td>
+                            <td style="padding: 0.6rem 0.5rem; text-align: right; color: var(--primary);"
+                                th:text="'HK$ ' + ${#numbers.formatDecimal(report.storeGmv != null ? report.storeGmv : 0, 1, 'COMMA', 2, 'POINT')}">
+                                0</td>
+                            <td style="padding: 0.6rem 0.5rem; text-align: right; color: #dc3545;"
+                                th:text="'- HK$ ' + ${#numbers.formatDecimal(report.storeRefundAmount != null ? report.storeRefundAmount : 0, 1, 'COMMA', 2, 'POINT')}">
+                                0</td>
+                            <!-- 【修復】去掉了多餘的 .report，直接訪問 report.storeTotalAcquisitionCost -->
+                            <td style="padding: 0.6rem 0.5rem; text-align: right; color: #fd7e14;"
+                                th:text="'- HK$ ' + ${#numbers.formatDecimal(report.storeTotalAcquisitionCost != null ? report.storeTotalAcquisitionCost : 0, 1, 'COMMA', 2, 'POINT')}">
+                                0</td>
+                        </tr>
+                        <!-- 如果沒有門店數據時的提示 -->
+                        <tr th:if="${storeReports == null or storeReports.isEmpty()}">
+                            <td colspan="4" style="text-align: center; padding: 2rem; color: var(--gray);">今日暫無線下門店交易記錄
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
 
                 <!-- 線下合計行 -->
                 <div
-                        style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; text-align: center; border-top: 2px dashed #dee2e6; padding-top: 1rem;">
+                    style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; text-align: center; border-top: 2px dashed #dee2e6; padding-top: 1rem;">
                     <div>
                         <div style="font-size: 0.8rem; color: var(--gray);">線下總營業額</div>
                         <div style="font-weight: 700; color: var(--primary);">HK$ <span
@@ -914,7 +990,7 @@
 
             <!-- 最終核算公式 -->
             <div
-                    style="background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%); color: white; padding: 1.2rem; border-radius: 10px; text-align: center;">
+                style="background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%); color: white; padding: 1.2rem; border-radius: 10px; text-align: center;">
                 <div style="font-size: 0.9rem; opacity: 0.9; margin-bottom: 0.5rem;">今日最終毛利潤核算</div>
                 <div style="font-size: 1.5rem; font-weight: 800; letter-spacing: 1px;">
                     HK$ <span th:text="${#numbers.formatDecimal(todayGrossProfit, 1, 'COMMA', 2, 'POINT')}">0.00</span>
@@ -923,7 +999,7 @@
 
             <div style="text-align: center; margin-top: 1.5rem;">
                 <button onclick="closeProfitModal()"
-                        style="padding: 0.8rem 3rem; background: var(--gold); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1rem;">關閉明細</button>
+                    style="padding: 0.8rem 3rem; background: var(--gold); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 1rem;">關閉明細</button>
             </div>
         </div>
     </div>
@@ -1127,110 +1203,136 @@
     <div id="refundDetailsModal" class="custom-modal-overlay" style="display: none; z-index: 9999;">
         <div class="custom-modal-box" style="max-width: 750px; max-height: 85vh; overflow-y: auto; text-align: left;">
             <!-- Header -->
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 2px solid #f1f3f5; padding-bottom: 1rem;">
+            <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 2px solid #f1f3f5; padding-bottom: 1rem;">
                 <h3 style="margin: 0; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
                     <i class="fas fa-undo-alt" style="color: #dc3545;"></i> 今日售後退款明細
                 </h3>
-                <button onclick="closeRefundDetailsModal()" style="background: none; border: none; font-size: 1.5rem; color: var(--gray); cursor: pointer;">&times;</button>
+                <button onclick="closeRefundDetailsModal()"
+                    style="background: none; border: none; font-size: 1.5rem; color: var(--gray); cursor: pointer;">&times;</button>
             </div>
 
             <!-- Table -->
             <div style="max-height: 500px; overflow-y: auto;">
                 <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
                     <thead>
-                    <tr style="border-bottom: 2px solid #dee2e6; color: var(--gray); position: sticky; top: 0; background: white; z-index: 10;">
-                        <th style="text-align: left; padding: 0.8rem 0.5rem; width: 25%;">渠道 / 門店</th>
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 15%;">總退款額</th>
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 20%;">其中：純現金退款</th>
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 20%;">其中：換貨抵扣</th>
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 20%;">件數</th>
-                    </tr>
+                        <tr
+                            style="border-bottom: 2px solid #dee2e6; color: var(--gray); position: sticky; top: 0; background: white; z-index: 10;">
+                            <th style="text-align: left; padding: 0.8rem 0.5rem; width: 25%;">渠道 / 門店</th>
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 15%;">總退款額</th>
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 20%;">其中：純現金退款</th>
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 20%;">其中：換貨抵扣</th>
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 20%;">件數</th>
+                        </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="detail : ${fullRefundDetails}" style="border-bottom: 1px solid #f1f3f5; vertical-align: top;">
-                        <!-- 渠道名稱 -->
-                        <td style="padding: 0.8rem 0.5rem; font-weight: 600; color: var(--primary);">
-                            <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                <i th:if="${detail.storeName == '線上總倉'}" class="fas fa-globe" style="color: #007bff;"></i>
-                                <i th:unless="${detail.storeName == '線上總倉'}" class="fas fa-store" style="color: var(--gold);"></i>
-                                <span th:text="${detail.storeName}">名稱</span>
-                            </div>
-                            <span th:if="${detail.isActive != null and !detail.isActive}"
-                                  style="font-size: 0.7rem; background: #e9ecef; color: #6c757d; padding: 2px 6px; border-radius: 4px; margin-top: 4px; display: inline-block;">已停用</span>
-                        </td>
+                        <tr th:each="detail : ${fullRefundDetails}"
+                            style="border-bottom: 1px solid #f1f3f5; vertical-align: top;">
+                            <!-- 渠道名稱 -->
+                            <td style="padding: 0.8rem 0.5rem; font-weight: 600; color: var(--primary);">
+                                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                    <i th:if="${detail.storeName == '線上總倉'}" class="fas fa-globe"
+                                        style="color: #007bff;"></i>
+                                    <i th:unless="${detail.storeName == '線上總倉'}" class="fas fa-store"
+                                        style="color: var(--gold);"></i>
+                                    <span th:text="${detail.storeName}">名稱</span>
+                                </div>
+                                <span th:if="${detail.isActive != null and !detail.isActive}"
+                                    style="font-size: 0.7rem; background: #e9ecef; color: #6c757d; padding: 2px 6px; border-radius: 4px; margin-top: 4px; display: inline-block;">已停用</span>
+                            </td>
 
-                        <!-- 總退款額 (黑色加粗) - 【修復】HK$與span緊貼，添加nowrap -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right; font-weight: 700; font-family: monospace; white-space: nowrap;">
-                            HK$<span th:text="${#numbers.formatDecimal(detail.refundAmount, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </td>
+                            <!-- 總退款額 (黑色加粗) - 【修復】HK$與span緊貼，添加nowrap -->
+                            <td
+                                style="padding: 0.8rem 0.5rem; text-align: right; font-weight: 700; font-family: monospace; white-space: nowrap;">
+                                HK$<span
+                                    th:text="${#numbers.formatDecimal(detail.refundAmount, 1, 'COMMA', 0, 'POINT')}">0</span>
+                            </td>
 
-                        <!-- 純現金退款 (紅色) - 【修復】HK$與span緊貼，添加nowrap -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace; white-space: nowrap;">
-                        <span th:if="${detail.pureRefundAmount != null and detail.pureRefundAmount > 0}" style="color: #dc3545; font-weight: 600;">
-                            HK$<span th:text="${#numbers.formatDecimal(detail.pureRefundAmount, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </span>
-                            <span th:unless="${detail.pureRefundAmount != null and detail.pureRefundAmount > 0}" style="color: #adb5bd;">-</span>
-                        </td>
+                            <!-- 純現金退款 (紅色) - 【修復】HK$與span緊貼，添加nowrap -->
+                            <td
+                                style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace; white-space: nowrap;">
+                                <span th:if="${detail.pureRefundAmount != null and detail.pureRefundAmount > 0}"
+                                    style="color: #dc3545; font-weight: 600;">
+                                    HK$<span
+                                        th:text="${#numbers.formatDecimal(detail.pureRefundAmount, 1, 'COMMA', 0, 'POINT')}">0</span>
+                                </span>
+                                <span th:unless="${detail.pureRefundAmount != null and detail.pureRefundAmount > 0}"
+                                    style="color: #adb5bd;">-</span>
+                            </td>
 
-                        <!-- 換貨抵扣 (藍色) - 【修復】HK$與span緊貼，添加nowrap -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace; white-space: nowrap;">
-                        <span th:if="${detail.exchangeDeductionAmount != null and detail.exchangeDeductionAmount > 0}" style="color: #0d6efd; font-weight: 600;">
-                            HK$<span th:text="${#numbers.formatDecimal(detail.exchangeDeductionAmount, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </span>
-                            <span th:unless="${detail.exchangeDeductionAmount != null and detail.exchangeDeductionAmount > 0}" style="color: #adb5bd;">-</span>
-                        </td>
+                            <!-- 換貨抵扣 (藍色) - 【修復】HK$與span緊貼，添加nowrap -->
+                            <td
+                                style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace; white-space: nowrap;">
+                                <span
+                                    th:if="${detail.exchangeDeductionAmount != null and detail.exchangeDeductionAmount > 0}"
+                                    style="color: #0d6efd; font-weight: 600;">
+                                    HK$<span
+                                        th:text="${#numbers.formatDecimal(detail.exchangeDeductionAmount, 1, 'COMMA', 0, 'POINT')}">0</span>
+                                </span>
+                                <span
+                                    th:unless="${detail.exchangeDeductionAmount != null and detail.exchangeDeductionAmount > 0}"
+                                    style="color: #adb5bd;">-</span>
+                            </td>
 
-                        <!-- 件數徽章 -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right;">
-                        <span th:if="${detail.storeName == '線上總倉' and detail.refundCount == 0}"
-                              style="background: #e9ecef; color: #6c757d; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem;">不適用</span>
-                            <span th:unless="${detail.storeName == '線上總倉' and detail.refundCount == 0}"
-                                  th:style="'background: ' + (${detail.storeName == '線上總倉'} ? '#17a2b8' : '#dc3545') + '; color: white; padding: 2px 8px; border-radius: 12px; font-weight: 700; font-size: 0.85rem;'"
-                                  th:text="${detail.refundCount}">0</span>
-                        </td>
-                    </tr>
+                            <!-- 件數徽章 -->
+                            <td style="padding: 0.8rem 0.5rem; text-align: right;">
+                                <span th:if="${detail.storeName == '線上總倉' and detail.refundCount == 0}"
+                                    style="background: #e9ecef; color: #6c757d; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem;">不適用</span>
+                                <span th:unless="${detail.storeName == '線上總倉' and detail.refundCount == 0}"
+                                    th:style="'background: ' + (${detail.storeName == '線上總倉'} ? '#17a2b8' : '#dc3545') + '; color: white; padding: 2px 8px; border-radius: 12px; font-weight: 700; font-size: 0.85rem;'"
+                                    th:text="${detail.refundCount}">0</span>
+                            </td>
+                        </tr>
 
-                    <!-- 空狀態 -->
-                    <tr th:if="${fullRefundDetails == null or fullRefundDetails.isEmpty()}">
-                        <td colspan="5" style="text-align: center; padding: 3rem; color: var(--gray);">今日暫無售後退款記錄</td>
-                    </tr>
+                        <!-- 空狀態 -->
+                        <tr th:if="${fullRefundDetails == null or fullRefundDetails.isEmpty()}">
+                            <td colspan="5" style="text-align: center; padding: 3rem; color: var(--gray);">今日暫無售後退款記錄
+                            </td>
+                        </tr>
                     </tbody>
 
                     <!-- Footer 合計 - 【修復】所有金額欄位均緊貼且nowrap -->
                     <tfoot th:if="${fullRefundDetails != null and !fullRefundDetails.isEmpty()}">
-                    <tr style="background: #f8f9fa; border-top: 2px solid var(--gold);">
-                        <td style="padding: 1rem 0.5rem; font-weight: 700; color: var(--primary);">
-                            <i class="fas fa-calculator" style="color: var(--gold); margin-right: 0.3rem;"></i>合計
-                        </td>
-                        <td style="padding: 1rem 0.5rem; text-align: right; font-weight: 800; font-family: monospace; font-size: 1.1rem; color: var(--primary); white-space: nowrap;">
-                            HK$<span th:text="${#numbers.formatDecimal(totalRefundAmountForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </td>
+                        <tr style="background: #f8f9fa; border-top: 2px solid var(--gold);">
+                            <td style="padding: 1rem 0.5rem; font-weight: 700; color: var(--primary);">
+                                <i class="fas fa-calculator" style="color: var(--gold); margin-right: 0.3rem;"></i>合計
+                            </td>
+                            <td
+                                style="padding: 1rem 0.5rem; text-align: right; font-weight: 800; font-family: monospace; font-size: 1.1rem; color: var(--primary); white-space: nowrap;">
+                                HK$<span
+                                    th:text="${#numbers.formatDecimal(totalRefundAmountForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
+                            </td>
 
-                        <!-- ★ 純退款合計 -->
-                        <td style="padding: 1rem 0.5rem; text-align: right; font-family: monospace; font-weight: 600; color: #dc3545; white-space: nowrap;">
-                            HK$<span th:text="${#numbers.formatDecimal(totalPureRefundForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </td>
+                            <!-- ★ 純退款合計 -->
+                            <td
+                                style="padding: 1rem 0.5rem; text-align: right; font-family: monospace; font-weight: 600; color: #dc3545; white-space: nowrap;">
+                                HK$<span
+                                    th:text="${#numbers.formatDecimal(totalPureRefundForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
+                            </td>
 
-                        <!-- ★ 換貨抵扣合計 -->
-                        <td style="padding: 1rem 0.5rem; text-align: right; font-family: monospace; font-weight: 600; color: #0d6efd; white-space: nowrap;">
-                            HK$<span th:text="${#numbers.formatDecimal(totalExchangeDeductionForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </td>
+                            <!-- ★ 換貨抵扣合計 -->
+                            <td
+                                style="padding: 1rem 0.5rem; text-align: right; font-family: monospace; font-weight: 600; color: #0d6efd; white-space: nowrap;">
+                                HK$<span
+                                    th:text="${#numbers.formatDecimal(totalExchangeDeductionForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
+                            </td>
 
-                        <!-- 總件數 -->
-                        <td style="padding: 1rem 0.5rem; text-align: right;">
-                            <span th:if="${totalRefundCountForModal == 0}" style="color: #6c757d; font-size: 0.85rem;">無實體退回</span>
-                            <span th:unless="${totalRefundCountForModal == 0}"
-                                  style="background: var(--gold); color: white; padding: 4px 12px; border-radius: 12px; font-weight: 700; font-size: 0.95rem;"
-                                  th:text="${totalRefundCountForModal}">0</span>
-                        </td>
-                    </tr>
+                            <!-- 總件數 -->
+                            <td style="padding: 1rem 0.5rem; text-align: right;">
+                                <span th:if="${totalRefundCountForModal == 0}"
+                                    style="color: #6c757d; font-size: 0.85rem;">無實體退回</span>
+                                <span th:unless="${totalRefundCountForModal == 0}"
+                                    style="background: var(--gold); color: white; padding: 4px 12px; border-radius: 12px; font-weight: 700; font-size: 0.95rem;"
+                                    th:text="${totalRefundCountForModal}">0</span>
+                            </td>
+                        </tr>
                     </tfoot>
                 </table>
             </div>
 
             <div style="text-align: center; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #eee;">
                 <button onclick="closeRefundDetailsModal()"
-                        style="padding: 0.6rem 2.5rem; background: var(--gold); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: all 0.3s;">
+                    style="padding: 0.6rem 2.5rem; background: var(--gold); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: all 0.3s;">
                     關閉明細
                 </button>
             </div>
@@ -1239,100 +1341,102 @@
 
     <div id="acquisitionCostDetailsModal" class="custom-modal-overlay" style="display: none; z-index: 9999;">
         <div class="custom-modal-box" style="max-width: 850px; max-height: 80vh; overflow-y: auto; text-align: left;">
+            <!-- Header ... -->
             <div
-                    style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 2px solid #f1f3f5; padding-bottom: 1rem;">
+                style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 2px solid #f1f3f5; padding-bottom: 1rem;">
                 <h3 style="margin: 0; color: var(--primary); display: flex; align-items: center; gap: 0.5rem;">
                     <i class="fas fa-hand-holding-usd" style="color: var(--gold);"></i> 今日收購成本明細
                 </h3>
                 <button onclick="closeAcquisitionCostDetailsModal()"
-                        style="background: none; border: none; font-size: 1.5rem; color: var(--gray); cursor: pointer;">&times;</button>
+                    style="background: none; border: none; font-size: 1.5rem; color: var(--gray); cursor: pointer;">&times;</button>
             </div>
 
             <div style="max-height: 400px; overflow-y: auto;">
                 <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
                     <thead>
-                    <tr
+                        <tr
                             style="border-bottom: 2px solid #dee2e6; color: var(--gray); position: sticky; top: 0; background: white;">
-                        <th style="text-align: left; padding: 0.8rem 0.5rem;">收購渠道 / 門店</th>
-                        <!-- 【優化】C2B 列標題 -->
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 140px;">
-                            <span title="從散客手中收購手錶支付的現金">散客出售 (HK$)</span>
-                        </th>
-                        <!-- 【優化】B2B 列標題 -->
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 140px;">
-                            <span title="從供應商處採購進貨的成本">供應商採購 (HK$)</span>
-                        </th>
-                        <!-- 【優化】總計列 -->
-                        <th style="text-align: right; padding: 0.8rem 0.5rem; width: 120px;">總計 (HK$)</th>
-                    </tr>
+                            <th style="text-align: left; padding: 0.8rem 0.5rem;">收購渠道 / 門店</th>
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 140px;">
+                                <span title="從散客手中收購手錶支付的現金">散客出售 (HK$)</span>
+                            </th>
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 140px;">
+                                <span title="從供應商處採購進貨的成本">供應商採購 (HK$)</span>
+                            </th>
+                            <!-- 【修改 1】將總計列寬度從 120px 增加到 160px -->
+                            <th style="text-align: right; padding: 0.8rem 0.5rem; width: 160px;">總計 (HK$)</th>
+                        </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="detail : ${acquisitionCostDetailsByChannel}"
-                        style="border-bottom: 1px solid #f1f3f5;">
-                        <td style="padding: 0.8rem 0.5rem; color: var(--primary);">
-                            <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 500;">
-                                <i th:if="${detail.channelName == '線上總倉'}" class="fas fa-globe"
-                                   style="color: #007bff;"></i>
-                                <i th:unless="${detail.channelName == '線上總倉'}" class="fas fa-store"
-                                   style="color: var(--gold);"></i>
-                                <span th:text="${detail.channelName}">渠道名</span>
-                            </div>
-                        </td>
+                        <tr th:each="detail : ${acquisitionCostDetailsByChannel}"
+                            style="border-bottom: 1px solid #f1f3f5;">
+                            <td style="padding: 0.8rem 0.5rem; color: var(--primary);">
+                                <div style="display: flex; align-items: center; gap: 0.5rem; font-weight: 500;">
+                                    <i th:if="${detail.channelName == '線上總倉'}" class="fas fa-globe"
+                                        style="color: #007bff;"></i>
+                                    <i th:unless="${detail.channelName == '線上總倉'}" class="fas fa-store"
+                                        style="color: var(--gold);"></i>
+                                    <span th:text="${detail.channelName}">渠道名</span>
+                                </div>
+                            </td>
 
-                        <!-- 【優化】散客出售數據顯示 (青色) -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace;">
-                            <!-- 使用 th:with 安全獲取 Map 中的值，避免 NullPointerException -->
-                            <span th:with="val=${detail.get('c2bCost') != null ? detail.get('c2bCost') : 0}"
-                                  th:if="${val > 0}"
-                                  style="color: #17a2b8; font-weight: 600;"
-                                  th:text="'HK$ ' + ${#numbers.formatDecimal(val, 1, 'COMMA', 0, 'POINT')}">0</span>
-                            <span th:unless="${detail.get('c2bCost') != null and detail.get('c2bCost') > 0}" style="color: #adb5bd;">-</span>
-                        </td>
+                            <td style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace;">
+                                <span th:if="${detail.c2bCost != null and detail.c2bCost > 0}"
+                                    style="color: #17a2b8; font-weight: 600;"
+                                    th:text="'HK$ ' + ${#numbers.formatDecimal(detail.c2bCost, 1, 'COMMA', 0, 'POINT')}">0</span>
+                                <span th:unless="${detail.c2bCost != null and detail.c2bCost > 0}"
+                                    style="color: #adb5bd;">-</span>
+                            </td>
 
-                        <!-- 【優化】供應商採購數據顯示 (紫色) -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace;">
-                            <span th:with="val=${detail.get('b2bCost') != null ? detail.get('b2bCost') : 0}"
-                                  th:if="${val > 0}"
-                                  style="color: #6f42c1; font-weight: 600;"
-                                  th:text="'HK$ ' + ${#numbers.formatDecimal(val, 1, 'COMMA', 0, 'POINT')}">0</span>
-                            <span th:unless="${detail.get('b2bCost') != null and detail.get('b2bCost') > 0}" style="color: #adb5bd;">-</span>
-                        </td>
+                            <td style="padding: 0.8rem 0.5rem; text-align: right; font-family: monospace;">
+                                <span th:if="${detail.b2bCost != null and detail.b2bCost > 0}"
+                                    style="color: #6f42c1; font-weight: 600;"
+                                    th:text="'HK$ ' + ${#numbers.formatDecimal(detail.b2bCost, 1, 'COMMA', 0, 'POINT')}">0</span>
+                                <span th:unless="${detail.b2bCost != null and detail.b2bCost > 0}"
+                                    style="color: #adb5bd;">-</span>
+                            </td>
 
-                        <!-- 【優化】總計數據顯示 (金色徽章) -->
-                        <td style="padding: 0.8rem 0.5rem; text-align: right;">
-                            <span
+                            <!-- 【修改 2】數據行的總計單元格也加上對應寬度，確保對齊 -->
+                            <td style="padding: 0.8rem 0.5rem; text-align: right; width: 160px;">
+                                <span
                                     style="background: var(--gold); color: white; padding: 2px 10px; border-radius: 12px; font-weight: 700; font-size: 0.9rem;"
                                     th:text="'HK$ ' + ${#numbers.formatDecimal(detail.acquisitionCost, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </td>
-                    </tr>
+                            </td>
+                        </tr>
 
-                    <!-- 合計列 -->
-                    <tr th:if="${acquisitionCostDetailsByChannel != null and !acquisitionCostDetailsByChannel.isEmpty()}"
-                        style="background: #f8f9fa;">
-                        <td
+                        <!-- 合計列 -->
+                        <tr th:if="${acquisitionCostDetailsByChannel != null and !acquisitionCostDetailsByChannel.isEmpty()}"
+                            style="background: #f8f9fa;">
+                            <td
                                 style="padding: 0.9rem 0.5rem; font-weight: 700; color: var(--primary); border-top: 2px solid var(--gold);">
-                            <i class="fas fa-chart-bar" style="color: var(--gold); margin-right: 0.4rem;"></i>合計
-                        </td>
-                        <td style="padding: 0.9rem 0.5rem; text-align: right; border-top: 2px solid var(--gold); color: #adb5bd;">-</td>
-                        <td style="padding: 0.9rem 0.5rem; text-align: right; border-top: 2px solid var(--gold); color: #adb5bd;">-</td>
-                        <td style="padding: 0.9rem 0.5rem; text-align: right; border-top: 2px solid var(--gold);">
-                            <span style="font-weight: 800; font-size: 1.1rem; color: var(--accent);"
-                                  th:text="'HK$ ' + ${#numbers.formatDecimal(totalAcqCostForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
-                        </td>
-                    </tr>
+                                <i class="fas fa-chart-bar" style="color: var(--gold); margin-right: 0.4rem;"></i>合計
+                            </td>
+                            <td
+                                style="padding: 0.9rem 0.5rem; text-align: right; border-top: 2px solid var(--gold); color: #adb5bd;">
+                                -</td>
+                            <td
+                                style="padding: 0.9rem 0.5rem; text-align: right; border-top: 2px solid var(--gold); color: #adb5bd;">
+                                -</td>
+                            <!-- 【修改 3】底部合計行的總計單元格也加上對應寬度 -->
+                            <td
+                                style="padding: 0.9rem 0.5rem; text-align: right; border-top: 2px solid var(--gold); width: 160px;">
+                                <span style="font-weight: 800; font-size: 1.1rem; color: var(--accent);"
+                                    th:text="'HK$ ' + ${#numbers.formatDecimal(totalAcqCostForModal, 1, 'COMMA', 0, 'POINT')}">0</span>
+                            </td>
+                        </tr>
 
-                    <tr
+                        <tr
                             th:if="${acquisitionCostDetailsByChannel == null or acquisitionCostDetailsByChannel.isEmpty()}">
-                        <td colspan="4" style="text-align: center; padding: 2rem; color: var(--gray);">今日暫無收購成本記錄
-                        </td>
-                    </tr>
+                            <td colspan="4" style="text-align: center; padding: 2rem; color: var(--gray);">今日暫無收購成本記錄
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
 
             <div style="text-align: center; margin-top: 1.5rem;">
                 <button onclick="closeAcquisitionCostDetailsModal()"
-                        style="padding: 0.6rem 2rem; background: var(--gold); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem;">關閉</button>
+                    style="padding: 0.6rem 2rem; background: var(--gold); color: white; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.95rem;">關閉</button>
             </div>
         </div>
     </div>
@@ -1504,6 +1608,11 @@
             orders: {
                 loader: () => loadOrderChart(),
                 containerId: 'orderChartContainer'
+            },
+            // 【新增】售後退款面板配置
+            refund: {
+                loader: () => loadRefundChart(),
+                containerId: 'refundChartContainer'
             }
             // 未來擴展示例：
             // brand: { loader: () => loadBrandChart(), containerId: 'brandChartContainer' }
@@ -1607,7 +1716,7 @@
             const selector1 = document.getElementById('store1Selector');
             const selector2 = document.getElementById('store2Selector');
 
-            // 需要「門店A」的模式：對比(含門店) + 單線僅指定門店
+            // 【修改】需要顯示門店A的模式：排除 ALL
             const needStore1 = (mode === 'ONLINE_VS_STORE' || mode === 'STORE_VS_STORE' || mode === 'STORE_ONLY');
             // 只有「門店 vs 門店」才需要「門店B」
             const needStore2 = (mode === 'STORE_VS_STORE');
@@ -1633,9 +1742,14 @@
                 return;
             }
 
+            // 【修改】構建 URL
             let url = `/admin/api/dashboard/revenue-comparison?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
-            if (storeId1) url += `&storeId1=${storeId1}`;
-            if (storeId2) url += `&storeId2=${storeId2}`;
+
+            // 只有在非 ALL 模式且有需要時才附加 storeId
+            if (mode !== 'ALL') {
+                if (storeId1) url += `&storeId1=${storeId1}`;
+                if (storeId2) url += `&storeId2=${storeId2}`;
+            }
 
             try {
                 const res = await fetch(url);
@@ -1899,14 +2013,14 @@
             // 【核心】多條線的調色板
             // 第一條是全平台(金色)，後面是門店(藍、紫、綠、橙...)
             const LINE_COLORS = [
-                { color: '#d4af37', width: 4, shadow: true }, // 全平台：金色、粗線、帶陰影
-                { color: '#17a2b8', width: 2 }, // 門店 1：青色
-                { color: '#6f42c1', width: 2 }, // 門店 2：紫色
-                { color: '#28a745', width: 2 }, // 門店 3：綠色
-                { color: '#fd7e14', width: 2 }, // 門店 4：橙色
-                { color: '#dc3545', width: 2 }, // 門店 5：紅色
-                { color: '#20c997', width: 2 }, // 門店 6： teal
-                { color: '#6610f2', width: 2 }, // 門店 7： indigo
+                {color: '#d4af37', width: 4, shadow: true}, // 全平台：金色、粗線、帶陰影
+                {color: '#17a2b8', width: 2}, // 門店 1：青色
+                {color: '#6f42c1', width: 2}, // 門店 2：紫色
+                {color: '#28a745', width: 2}, // 門店 3：綠色
+                {color: '#fd7e14', width: 2}, // 門店 4：橙色
+                {color: '#dc3545', width: 2}, // 門店 5：紅色
+                {color: '#20c997', width: 2}, // 門店 6： teal
+                {color: '#6610f2', width: 2}, // 門店 7： indigo
             ];
 
             // 【核心】動態生成 series 數組
@@ -1921,7 +2035,7 @@
                     smooth: true,
                     symbol: isTotal ? 'circle' : 'emptyCircle', // 全平台用實心點
                     symbolSize: isTotal ? 8 : 6,
-                    itemStyle: { color: style.color },
+                    itemStyle: {color: style.color},
                     lineStyle: {
                         width: style.width,
                         color: style.color,
@@ -1930,8 +2044,8 @@
                     // 全平台線加陰影，門店線不加
                     areaStyle: isTotal ? {
                         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: 'rgba(212, 175, 55, 0.2)' },
-                            { offset: 1, color: 'rgba(212, 175, 55, 0.01)' }
+                            {offset: 0, color: 'rgba(212, 175, 55, 0.2)'},
+                            {offset: 1, color: 'rgba(212, 175, 55, 0.01)'}
                         ])
                     } : null,
                     // 全平台線顯示數值標籤
@@ -1949,7 +2063,7 @@
             const option = {
                 tooltip: {
                     trigger: 'axis',
-                    axisPointer: { type: 'cross' },
+                    axisPointer: {type: 'cross'},
                     formatter: function (params) {
                         let res = params[0].name + '<br/>';
                         // 排序：全平台總計永遠顯示在最上面
@@ -1967,7 +2081,7 @@
                     data: data.series.map(s => s.name), // 動態圖例
                     bottom: 0,
                     type: 'scroll', // 門店太多時允許滾動
-                    textStyle: { fontSize: 11 }
+                    textStyle: {fontSize: 11}
                 },
                 grid: {
                     left: '3%',
@@ -1989,15 +2103,15 @@
                     type: 'value',
                     name: '申請數量 (宗)',
                     minInterval: 1,
-                    axisLabel: { formatter: '{value} 宗' },
-                    splitLine: { lineStyle: { type: 'dashed' } }
+                    axisLabel: {formatter: '{value} 宗'},
+                    splitLine: {lineStyle: {type: 'dashed'}}
                 },
                 // 🌟 核心：橫向滾動配置
                 dataZoom: needScroll ? [
                     {
                         type: 'slider', xAxisIndex: 0, startValue: startValue, endValue: endValue,
                         zoomLock: true, height: 20, bottom: 34,
-                        handleStyle: { color: '#d4af37' }, fillerColor: 'rgba(212, 175, 55, 0.12)'
+                        handleStyle: {color: '#d4af37'}, fillerColor: 'rgba(212, 175, 55, 0.12)'
                     },
                     {
                         type: 'inside', xAxisIndex: 0, startValue: startValue, endValue: endValue,
@@ -2017,10 +2131,14 @@
             const mode = document.getElementById('orderCompareMode').value;
             const sel1 = document.getElementById('orderStore1Selector');
             const sel2 = document.getElementById('orderStore2Selector');
-            const need1 = (mode === 'ONLINE_VS_STORE' || mode === 'STORE_VS_STORE' || mode === 'STORE_ONLY');
-            const need2 = (mode === 'STORE_VS_STORE');
-            if (sel1) sel1.style.display = need1 ? 'block' : 'none';
-            if (sel2) sel2.style.display = need2 ? 'block' : 'none';
+
+            // 【修改】需要顯示門店A的模式：排除 ALL 和 ONLINE_VS_OFFLINE/ONLINE_ONLY/OFFLINE_ONLY
+            const needStore1 = (mode === 'ONLINE_VS_STORE' || mode === 'STORE_VS_STORE' || mode === 'STORE_ONLY');
+            // 只有「門店 vs 門店」才需要「門店B」
+            const needStore2 = (mode === 'STORE_VS_STORE');
+
+            if (sel1) sel1.style.display = needStore1 ? 'block' : 'none';
+            if (sel2) sel2.style.display = needStore2 ? 'block' : 'none';
         }
 
         // ==========================================
@@ -2040,8 +2158,12 @@
             }
 
             let url = `/admin/api/dashboard/order-trend?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
-            if (storeId1) url += `&storeId1=${storeId1}`;
-            if (storeId2) url += `&storeId2=${storeId2}`;
+
+            // 【修改】只有在非 ALL 模式且有需要時才附加 storeId
+            if (mode !== 'ALL') {
+                if (storeId1) url += `&storeId1=${storeId1}`;
+                if (storeId2) url += `&storeId2=${storeId2}`;
+            }
 
             try {
                 const res = await fetch(url);
@@ -2113,8 +2235,8 @@
 
             // 漸層調色板
             const CHANNEL_PALETTE = [
-                { bar: ['#17a2b8', '#138496'], line: '#d4af37' }, // 渠道A：青柱 + 金線
-                { bar: ['#6f42c1', '#5a32a3'], line: '#e94560' }  // 渠道B：紫柱 + 紅線
+                {bar: ['#17a2b8', '#138496'], line: '#d4af37'}, // 渠道A：青柱 + 金線
+                {bar: ['#6f42c1', '#5a32a3'], line: '#e94560'}  // 渠道B：紫柱 + 紅線
             ];
 
             const legendData = [];
@@ -2138,8 +2260,8 @@
                     barCategoryGap: '35%',
                     itemStyle: {
                         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: c.bar[0] },
-                            { offset: 1, color: c.bar[1] }
+                            {offset: 0, color: c.bar[0]},
+                            {offset: 1, color: c.bar[1]}
                         ]),
                         borderRadius: [4, 4, 0, 0]
                     }
@@ -2154,12 +2276,12 @@
                     smooth: true,
                     symbol: 'circle',
                     symbolSize: 7,
-                    itemStyle: { color: c.line },
-                    lineStyle: { width: 3, color: c.line },
+                    itemStyle: {color: c.line},
+                    lineStyle: {width: 3, color: c.line},
                     areaStyle: {
                         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: c.line + '4D' },
-                            { offset: 1, color: c.line + '05' }
+                            {offset: 0, color: c.line + '4D'},
+                            {offset: 1, color: c.line + '05'}
                         ])
                     }
                 });
@@ -2168,7 +2290,7 @@
             return {
                 tooltip: {
                     trigger: 'axis',
-                    axisPointer: { type: 'cross' },
+                    axisPointer: {type: 'cross'},
                     formatter: function (params) {
                         let res = params[0].name + '<br/>';
                         params.forEach(item => {
@@ -2178,7 +2300,7 @@
                         return res;
                     }
                 },
-                legend: { data: legendData, bottom: 0, type: 'scroll' },
+                legend: {data: legendData, bottom: 0, type: 'scroll'},
                 grid: {
                     left: '3%',
                     right: '4%',
@@ -2198,20 +2320,20 @@
                         height: 22,
                         bottom: 34,
                         // 金色主題美化
-                        handleStyle: { color: '#d4af37', borderColor: '#b8972b' },
-                        moveHandleStyle: { color: '#d4af37' },
+                        handleStyle: {color: '#d4af37', borderColor: '#b8972b'},
+                        moveHandleStyle: {color: '#d4af37'},
                         fillerColor: 'rgba(212, 175, 55, 0.12)',
                         borderColor: '#e9ecef',
                         backgroundColor: 'rgba(248, 249, 250, 0.6)',
                         dataBackground: {
-                            lineStyle: { color: '#cbd5e1', width: 1 },
-                            areaStyle: { color: '#f1f3f5' }
+                            lineStyle: {color: '#cbd5e1', width: 1},
+                            areaStyle: {color: '#f1f3f5'}
                         },
                         selectedDataBackground: {
-                            lineStyle: { color: '#d4af37' },
-                            areaStyle: { color: 'rgba(212, 175, 55, 0.2)' }
+                            lineStyle: {color: '#d4af37'},
+                            areaStyle: {color: 'rgba(212, 175, 55, 0.2)'}
                         },
-                        textStyle: { color: '#6c757d', fontSize: 10 },
+                        textStyle: {color: '#6c757d', fontSize: 10},
                         labelFormatter: function (val) {
                             return data.dates[val] || '';
                         }
@@ -2238,17 +2360,265 @@
                 yAxis: [
                     {
                         type: 'value', name: '訂單數 (筆)', minInterval: 1,
-                        axisLabel: { formatter: '{value}' },
-                        splitLine: { lineStyle: { type: 'dashed' } }
+                        axisLabel: {formatter: '{value}'},
+                        splitLine: {lineStyle: {type: 'dashed'}}
                     },
                     {
                         type: 'value', name: '出售件數 (件)', minInterval: 1,
-                        axisLabel: { formatter: '{value}' },
-                        splitLine: { show: false }
+                        axisLabel: {formatter: '{value}'},
+                        splitLine: {show: false}
                     }
                 ],
                 series: seriesArr
             };
+        }
+
+        // ==========================================
+        // 【新增】售後退款圖表邏輯
+        // ==========================================
+
+        /**
+         * 加載售後退款趨勢數據
+         */
+        async function loadRefundChart() {
+            const startDateInput = document.getElementById('refundStartDate');
+            const endDateInput = document.getElementById('refundEndDate');
+
+            // 如果輸入框為空，使用默認值（最近一個月）
+            let startDate = startDateInput.value;
+            let endDate = endDateInput.value;
+
+            if (!startDate || !endDate) {
+                const end = new Date();
+                const start = new Date();
+                start.setMonth(start.getMonth() - 1);
+                startDate = start.toISOString().split('T')[0];
+                endDate = end.toISOString().split('T')[0];
+
+                // 回填到輸入框
+                if (startDateInput) startDateInput.value = startDate;
+                if (endDateInput) endDateInput.value = endDate;
+            }
+
+            const mode = document.getElementById('refundCompareMode').value;
+
+            try {
+                const url = `/admin/api/dashboard/refund-trend?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
+                const res = await fetch(url);
+                const data = await res.json();
+
+                if (data.success) {
+                    renderRefundECharts(data);
+                } else {
+                    if (typeof showNotification === 'function') showNotification('❌ ' + data.message, true);
+                }
+            } catch (error) {
+                console.error('加載退款圖表數據失敗:', error);
+                if (typeof showNotification === 'function') showNotification('❌ 網絡錯誤，請稍後重試', true);
+            }
+        }
+
+        /**
+         * 渲染售後退款 ECharts 圖表 (入口函數)
+         */
+        function renderRefundECharts(data) {
+            const chartDom = document.getElementById('refundChartContainer');
+            if (!chartDom) return;
+
+            // 複用實例，避免內存洩漏
+            let myChart = chartInstances['refund'];
+            if (!myChart) {
+                myChart = echarts.init(chartDom);
+                chartInstances['refund'] = myChart;
+
+                // 【升級版 resize】防抖重渲染：窗口變化時重新計算柱寬與可見範圍
+                let resizeTimer = null;
+                window.addEventListener('resize', function () {
+                    if (chartInstances['refund']) {
+                        clearTimeout(resizeTimer);
+                        resizeTimer = setTimeout(() => {
+                            chartInstances['refund'].setOption(buildRefundOption(data), true);
+                        }, 300);
+                    }
+                });
+            }
+
+            // 首次渲染或數據更新
+            myChart.setOption(buildRefundOption(data), true);
+        }
+
+        /**
+         * 構建退款圖表 option（抽成獨立函數，方便 resize 重算）
+         * ★ 已升級為雙 Y 軸 + 動態系列 + 固定柱寬 + 橫向滾動 (dataZoom)
+         */
+        function buildRefundOption(data) {
+            const chartDom = document.getElementById('refundChartContainer');
+            const totalDays = data.dates.length;
+            const seriesCount = data.series.length;          // 1=單線, 2=對比
+
+            // 單線每組更窄 → 一屏能看更多天；對比每組更寬
+            const containerWidth = chartDom ? chartDom.clientWidth : 1000;
+            const barGroupPx = seriesCount === 1 ? 18 : 26;
+            const reservePx = 110;
+            let visibleCount = Math.floor((containerWidth - reservePx) / barGroupPx);
+            visibleCount = Math.max(7, Math.min(visibleCount, totalDays));
+
+            // 初始窗口對齊「最近 N 天」（右側）
+            const startValue = Math.max(0, totalDays - visibleCount);
+            const endValue = totalDays - 1;
+            const needScroll = totalDays > visibleCount;
+
+            // 調色板
+            const REFUND_COLORS = ['#dc3545', '#fd7e14']; // 紅色系 & 橙色系
+
+            const legendData = [];
+            const seriesArr = [];
+
+            // ★ 核心：動態生成 Series 數組 (每個渠道生成 1個柱狀圖 + 1個折線圖)
+            data.series.forEach((s, idx) => {
+                const color = REFUND_COLORS[idx % REFUND_COLORS.length];
+
+                // 1. 柱狀圖：退款金額 (綁定左軸 yAxisIndex: 0)
+                const barName = `${s.name} (金額)`;
+                legendData.push(barName);
+                seriesArr.push({
+                    name: barName,
+                    type: 'bar',
+                    yAxisIndex: 0,
+                    data: s.data,
+                    barMaxWidth: 20,
+                    barMinWidth: 8,
+                    barGap: seriesCount === 1 ? '0%' : '20%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: color },
+                            { offset: 1, color: adjustColorOpacity(color, 0.7) } // 漸變效果
+                        ]),
+                        borderRadius: [4, 4, 0, 0]
+                    }
+                });
+
+                // 2. 折線圖：退款件數 (綁定右軸 yAxisIndex: 1)
+                const lineName = `${s.name} (件數)`;
+                legendData.push(lineName);
+                seriesArr.push({
+                    name: lineName,
+                    type: 'line',
+                    yAxisIndex: 1,
+                    data: s.countData || [], // 防止後端未返回 countData 時報錯
+                    smooth: true,
+                    symbol: 'circle',
+                    symbolSize: 6,
+                    lineStyle: { width: 2, type: 'dashed', color: color },
+                    itemStyle: { color: color },
+                    z: 10 // 確保折線在柱狀圖上方顯示
+                });
+            });
+
+            return {
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: { type: 'cross' },
+                    formatter: function (params) {
+                        let res = params[0].name + '<br/>';
+                        params.forEach(item => {
+                            if (item.seriesName.includes('(金額)')) {
+                                res += item.marker + item.seriesName + ': HK$ ' +
+                                    new Intl.NumberFormat('zh-HK').format(item.value) + '<br/>';
+                            } else {
+                                res += item.marker + item.seriesName + ': ' +
+                                    item.value + ' 宗<br/>';
+                            }
+                        });
+                        return res;
+                    }
+                },
+                legend: {
+                    data: legendData,
+                    bottom: 0,
+                    type: 'scroll' // 當系列過多時允許滾動
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    top: 40,
+                    bottom: needScroll ? 86 : 56, // ★ 有滑動條時多留 30px 空間
+                    containLabel: true
+                },
+                // ★★ 橫向滾動核心配置 ★★
+                dataZoom: needScroll ? [
+                    {
+                        type: 'slider',
+                        xAxisIndex: 0,
+                        startValue: startValue,
+                        endValue: endValue,
+                        zoomLock: true,        // ★ 鎖定窗口大小 = 柱寬固定，只能平移不能縮放
+                        brushSelect: false,
+                        height: 22,
+                        bottom: 34,
+                        handleStyle: { color: '#dc3545', borderColor: '#b8972b' },
+                        moveHandleStyle: { color: '#dc3545' },
+                        fillerColor: 'rgba(220, 53, 69, 0.12)',
+                        borderColor: '#e9ecef',
+                        backgroundColor: 'rgba(248, 249, 250, 0.6)',
+                        textStyle: { color: '#6c757d', fontSize: 10 },
+                        labelFormatter: function (val) {
+                            return data.dates[val] || '';
+                        }
+                    },
+                    {
+                        type: 'inside',
+                        xAxisIndex: 0,
+                        startValue: startValue,
+                        endValue: endValue,
+                        zoomOnMouseWheel: false,  // ★ 關閉滾輪縮放（防止誤改柱寬）
+                        moveOnMouseWheel: true,   // ★ 開啟滾輪橫向平移
+                        moveOnMouseMove: true     // 按住拖動也可平移
+                    }
+                ] : [],
+                xAxis: {
+                    type: 'category',
+                    data: data.dates,
+                    axisLabel: {
+                        rotate: 45,
+                        hideOverlap: true, // ★ 標籤過密時自動隱藏，避免重疊
+                        fontSize: 11
+                    }
+                },
+                // ★★ 雙 Y 軸配置 ★★
+                yAxis: [
+                    {
+                        type: 'value',
+                        name: '退款金額 (HK$)',
+                        position: 'left',
+                        axisLabel: {
+                            formatter: function (value) {
+                                return (value / 10000).toFixed(1) + '萬';
+                            }
+                        },
+                        splitLine: { lineStyle: { type: 'dashed' } }
+                    },
+                    {
+                        type: 'value',
+                        name: '退款件數 (宗)',
+                        position: 'right',
+                        minInterval: 1, // 確保件數顯示為整數
+                        axisLabel: { formatter: '{value} 宗' },
+                        splitLine: { show: false } // 隱藏右側網格線，保持圖表清爽
+                    }
+                ],
+                series: seriesArr
+            };
+        }
+
+        /**
+         * 輔助函數：調整顏色透明度以生成漸變
+         */
+        function adjustColorOpacity(hex, opacity) {
+            let r = parseInt(hex.slice(1, 3), 16);
+            let g = parseInt(hex.slice(3, 5), 16);
+            let b = parseInt(hex.slice(5, 7), 16);
+            return `rgba(${r}, ${g}, ${b}, ${opacity})`;
         }
 
         // ==========================================
@@ -2281,6 +2651,13 @@
             const orderStartDateInput = document.getElementById('orderStartDate');
             if (orderEndDateInput) orderEndDateInput.value = endStr;
             if (orderStartDateInput) orderStartDateInput.value = startStr;
+
+            // 【新增】退款面板預填日期 (最近一個月)
+            const refundEndDateInput = document.getElementById('refundEndDate');
+            const refundStartDateInput = document.getElementById('refundStartDate');
+            if (refundEndDateInput) refundEndDateInput.value = endStr; // 使用上方定義的 endStr
+            if (refundStartDateInput) refundStartDateInput.value = startStr; // 使用上方定義的 startStr
+
 
             // 加載門店列表填充下拉框
             loadStoresForChart();

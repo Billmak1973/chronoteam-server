@@ -77,4 +77,8 @@ public interface DailyBusinessReportRepository extends JpaRepository<DailyBusine
     @Modifying
     @Query("UPDATE DailyBusinessReport d SET d.newSellApplications = d.newSellApplications + 1 WHERE d.reportDate = :reportDate")
     int incrementNewSellApplications(@Param("reportDate") LocalDate reportDate);
+
+    // 查詢指定日期範圍內的每日全平台總營收 (total_gmv)
+    @Query("SELECT d.reportDate, d.totalGmv FROM DailyBusinessReport d WHERE d.reportDate BETWEEN :startDate AND :endDate ORDER BY d.reportDate ASC")
+    List<Object[]> findDailyTotalGmvBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 }
