@@ -777,7 +777,7 @@ public class AdminDashboardController {
 
     /**
      * API: 獲取售後退款趨勢數據 (雙Y軸版：金額 + 件數)
-     * 支持模式: ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE, STORE_ONLY
+     * 支持模式: ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE, STORE_ONLY, STORES_COMPARE
      */
     @GetMapping("/api/dashboard/refund-trend")
     @ResponseBody
@@ -786,8 +786,10 @@ public class AdminDashboardController {
             @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
             @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
             @org.springframework.web.bind.annotation.RequestParam LocalDate endDate,
-            @org.springframework.web.bind.annotation.RequestParam String mode, // ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE, STORE_ONLY
-            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId //指定門店ID，僅當 mode=STORE_ONLY 時生效
+            @org.springframework.web.bind.annotation.RequestParam String mode, // ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE, STORE_ONLY, STORES_COMPARE
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId, // 指定門店ID，僅當 mode=STORE_ONLY 時生效
+            @org.springframework.web.bind.annotation.RequestParam(required = false) List<Long> storeIds, // 【新增】支持多店 ID 列表，僅當 mode=STORES_COMPARE 時生效
+            @org.springframework.web.bind.annotation.RequestParam(required = false, defaultValue = "store_refund_amount") String metric // 【新增】支持指標選擇，僅當 mode=STORES_COMPARE 時生效
     ) {
         if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
@@ -805,9 +807,97 @@ public class AdminDashboardController {
             List<Map<String, Object>> seriesList = new ArrayList<>();
 
             // ==========================================
+            // 【新增場景 C】: 多店指標對比 (STORES_COMPARE)
+            // ==========================================
+            if ("STORES_COMPARE".equals(mode)) {
+                if (storeIds == null || storeIds.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "多店對比模式必須提供至少一個 storeId"));
+                }
+
+                // 2. 批量查詢這些門店在日期範圍內的報表
+                // 為了性能，我們一次性查出所有相關門店的數據，然後在內存中分組
+                List<StoreDailyReport> allStoreReports = storeReportRepo.findByStore_StoreIdInAndReportDateBetween(storeIds, startDate, endDate);
+
+                // 將數據轉換為 Map: StoreId -> (Date -> Report)
+                Map<Long, Map<LocalDate, StoreDailyReport>> storeDataMap = new HashMap<>();
+                for (StoreDailyReport report : allStoreReports) {
+                    Long sId = report.getStore().getStoreId();
+                    storeDataMap.computeIfAbsent(sId, k -> new HashMap<>()).put(report.getReportDate(), report);
+                }
+
+                // 獲取門店名稱映射 (用於圖例 Legend)
+                // 注意：請確保你的 Controller 或 Service 中已注入 OfflineStoreRepository
+                List<OfflineStore> stores = offlineStoreRepository.findAllById(storeIds);
+                Map<Long, String> storeNameMap = stores.stream()
+                        .collect(Collectors.toMap(OfflineStore::getStoreId, OfflineStore::getName));
+
+                // 3. 根據選擇的 metric 構建 Series
+                for (Long storeIdParam : storeIds) {
+                    String storeName = storeNameMap.getOrDefault(storeIdParam, "門店 ID:" + storeIdParam);
+
+                    // 定義提取器，根據 metric 選擇從 StoreDailyReport 中獲取哪個字段
+                    java.util.function.Function<StoreDailyReport, Number> valueExtractor;
+                    String seriesNamePrefix = "";
+
+                    switch (metric) {
+                        case "store_pure_refund_amount":
+                            valueExtractor = r -> r.getStorePureRefundAmount() != null ? r.getStorePureRefundAmount() : BigDecimal.ZERO;
+                            seriesNamePrefix = "純現金退款 ";
+                            break;
+                        case "store_exchange_deduction_amount":
+                            valueExtractor = r -> r.getStoreExchangeDeductionAmount() != null ? r.getStoreExchangeDeductionAmount() : BigDecimal.ZERO;
+                            seriesNamePrefix = "換貨抵扣 ";
+                            break;
+                        case "store_refund_count":
+                            valueExtractor = r -> r.getStoreRefundCount() != null ? r.getStoreRefundCount() : 0;
+                            seriesNamePrefix = "退/換貨件數 ";
+                            break;
+                        case "store_refund_amount":
+                        default:
+                            valueExtractor = r -> r.getStoreRefundAmount() != null ? r.getStoreRefundAmount() : BigDecimal.ZERO;
+                            seriesNamePrefix = "總退款金額 ";
+                            break;
+                    }
+
+                    // 構建該門店的數據序列
+                    List<Number> dataValues = dates.stream().map(d -> {
+                        Map<LocalDate, StoreDailyReport> dateMap = storeDataMap.get(storeIdParam);
+                        if (dateMap == null) return 0;
+                        StoreDailyReport r = dateMap.get(LocalDate.parse(d));
+                        return (r != null) ? valueExtractor.apply(r) : 0;
+                    }).collect(Collectors.toList());
+
+                    // 構建 Series 對象
+                    // 為了兼容現有的 buildSeries 簽名 (它期望 amounts 和 counts)
+                    // 如果指標是件數，我們將 data 放入 countData 位置；如果是金額，放入 data 位置
+
+                    Map<String, Object> singleStoreSeries;
+                    if ("store_refund_count".equals(metric)) {
+                        // 【修正點】：這裡必須是 List<BigDecimal>，且內容要是 BigDecimal.ZERO
+                        List<BigDecimal> zeroAmounts = new ArrayList<>(Collections.nCopies(dates.size(), BigDecimal.ZERO));
+
+                        // 將數據轉換為 Integer (因為件數通常是整數)
+                        List<Integer> intDataValues = dataValues.stream()
+                                .map(n -> n instanceof Integer ? (Integer) n : ((BigDecimal) n).intValue())
+                                .collect(Collectors.toList());
+
+                        // 調用 buildSeries(name, dates, amounts(BigDecimal), counts(Integer))
+                        singleStoreSeries = buildSeries(seriesNamePrefix + storeName, dates, zeroAmounts, intDataValues);
+                    } else {
+                        // 如果是金額
+                        List<Integer> zeroCounts = new ArrayList<>(Collections.nCopies(dates.size(), 0));
+                        // 注意：這裡需要將 List<Number> 轉為 List<BigDecimal> 以匹配 buildSeries 簽名
+                        List<BigDecimal> bigDecimalDataValues = dataValues.stream().map(n -> n instanceof BigDecimal ? (BigDecimal) n : new BigDecimal(n.toString())).collect(Collectors.toList());
+                        singleStoreSeries = buildSeries(seriesNamePrefix + storeName, dates, bigDecimalDataValues, zeroCounts);
+                    }
+
+                    seriesList.add(singleStoreSeries);
+                }
+            }
+            // ==========================================
             // 場景 A: 指定線下門店 (STORE_ONLY)
             // ==========================================
-            if ("STORE_ONLY".equals(mode)) {
+            else if ("STORE_ONLY".equals(mode)) {
                 if (storeId == null) {
                     return ResponseEntity.badRequest().body(Map.of("success", false, "message", "STORE_ONLY 模式必須提供 storeId 參數"));
                 }

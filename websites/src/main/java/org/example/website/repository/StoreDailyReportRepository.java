@@ -41,4 +41,8 @@ public interface StoreDailyReportRepository extends JpaRepository<StoreDailyRepo
     @Modifying
     @Query("UPDATE StoreDailyReport s SET s.storeNewSellApplications = s.storeNewSellApplications + 1 WHERE s.store.storeId = :storeId AND s.reportDate = :reportDate")
     int incrementStoreNewSellApplications(@Param("storeId") Long storeId, @Param("reportDate") LocalDate reportDate);
+    /**
+     * 根據門店 ID 列表和日期範圍查詢每日報表
+     */
+    List<StoreDailyReport> findByStore_StoreIdInAndReportDateBetween(List<Long> storeIds, LocalDate startDate, LocalDate endDate);
 }
