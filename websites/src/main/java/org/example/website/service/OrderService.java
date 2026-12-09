@@ -761,10 +761,17 @@ public class OrderService {
                 .findByStore_StoreIdAndReportDate(store.getStoreId(), reportDate)
                 .orElseThrow(() -> new RuntimeException("找不到該門店當日的業務報表，無法記錄退款"));
 
+        // 1.1 累加門店退款總額
         BigDecimal currentRefund = storeReport.getStoreRefundAmount() != null
                 ? storeReport.getStoreRefundAmount() : BigDecimal.ZERO;
         storeReport.setStoreRefundAmount(currentRefund.add(refundAmount));
 
+        // 1.2 累加門店純退款總額 (因為取消訂單通常是全額退款，沒有換貨抵扣)
+        BigDecimal currentPureRefund = storeReport.getStorePureRefundAmount() != null
+                ? storeReport.getStorePureRefundAmount() : BigDecimal.ZERO;
+        storeReport.setStorePureRefundAmount(currentPureRefund.add(refundAmount));
+
+        // 1.3 累加退款件數
         Integer currentRefundCount = storeReport.getStoreRefundCount() != null
                 ? storeReport.getStoreRefundCount() : 0;
         storeReport.setStoreRefundCount(currentRefundCount + itemCount);
@@ -779,12 +786,15 @@ public class OrderService {
 
         // 線下退款指標：總額 + 純退款 + 件數
         dailyReport.setOfflineRefundAmount(dailyReport.getOfflineRefundAmount().add(refundAmount));
-        dailyReport.setOfflinePureRefundAmount(dailyReport.getOfflinePureRefundAmount().add(refundAmount)); // ← 新增
-        dailyReport.setOfflineRefundCount(dailyReport.getOfflineRefundCount() + itemCount);                 // ← 補件數(可選)
+
+        // 【新增】確保全局報表的 OfflinePureRefund 也累加
+        dailyReport.setOfflinePureRefundAmount(dailyReport.getOfflinePureRefundAmount().add(refundAmount));
+
+        dailyReport.setOfflineRefundCount(dailyReport.getOfflineRefundCount() + itemCount);
 
         // 全平台匯總指標：總額 + 純退款 + 件數
         dailyReport.setTotalRefundAmount(dailyReport.getTotalRefundAmount().add(refundAmount));
-        dailyReport.setTotalPureRefundAmount(dailyReport.getTotalPureRefundAmount().add(refundAmount));     // ← 新增
+        dailyReport.setTotalPureRefundAmount(dailyReport.getTotalPureRefundAmount().add(refundAmount));
         dailyReport.setTotalRefundCount(dailyReport.getTotalRefundCount() + itemCount);
 
         dailyBusinessReportRepository.save(dailyReport);

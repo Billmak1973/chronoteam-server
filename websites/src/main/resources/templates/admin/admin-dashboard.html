@@ -803,7 +803,7 @@
                             </div>
                             <div>
                                 <label
-                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">選擇模式</label>
                                 <select id="orderCompareMode" class="form-control"
                                     style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 200px;"
                                     onchange="toggleOrderStoreSelectors()">
@@ -861,18 +861,57 @@
                                 <input type="date" id="refundEndDate" class="form-control"
                                     style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 150px;">
                             </div>
+
+                            <!-- 模式選擇 -->
                             <div>
                                 <label
-                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">對比模式</label>
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">選擇模式</label>
                                 <select id="refundCompareMode" class="form-control"
-                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 180px;">
-                                    <!-- 【核心要求】第一個選項是僅線上總倉 -->
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 180px;"
+                                    onchange="toggleRefundStoreSelector()">
                                     <option value="ONLINE_ONLY">僅線上總倉</option>
                                     <option value="OFFLINE_ONLY">僅線下門店(合計)</option>
                                     <option value="TOTAL_ONLY">全平台匯總</option>
                                     <option value="ONLINE_VS_OFFLINE">線上 vs 線下對比</option>
+                                    <option value="STORE_ONLY">指定單店詳細分析</option>
+                                    <!-- 【新增】多店對比模式 -->
+                                    <option value="STORES_COMPARE">多店指標對比</option>
                                 </select>
                             </div>
+
+                            <!-- 單店選擇器 (原有) -->
+                            <div id="refundStoreSelector" style="display: none;">
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">選擇門店</label>
+                                <select id="refundStoreId" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 180px;"></select>
+                            </div>
+
+                            <!-- 【新增】多店對比專用控制區 -->
+                            <div id="refundStoresCompareSelector" style="display: none; flex: 1; min-width: 300px;">
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem; font-weight: 600;">
+                                    <i class="fas fa-store" style="color: var(--gold);"></i> 選擇對比門店 (可多選)
+                                </label>
+                                <!-- 這裡由 JS 動態填充 Checkbox -->
+                                <div id="refundStoreCheckboxes"
+                                    style="display: flex; flex-wrap: wrap; gap: 0.8rem; max-height: 120px; overflow-y: auto; padding: 0.5rem; background: white; border: 1px solid #e9ecef; border-radius: 6px;">
+                                    <span style="color: #adb5bd; font-size: 0.85rem;">加載門店列表中...</span>
+                                </div>
+
+                                <label
+                                    style="font-size: 0.8rem; color: var(--gray); display: block; margin-top: 0.8rem; margin-bottom: 0.3rem; font-weight: 600;">
+                                    <i class="fas fa-chart-line" style="color: var(--gold);"></i> 選擇對比指標
+                                </label>
+                                <select id="refundCompareMetric" class="form-control"
+                                    style="padding: 0.5rem; border: 1px solid #ced4da; border-radius: 6px; width: 100%;">
+                                    <option value="store_refund_amount">線下總退款金額 (HK$)</option>
+                                    <option value="store_pure_refund_amount">線下純現金退款 (HK$)</option>
+                                    <option value="store_exchange_deduction_amount">線下換貨抵扣金額 (HK$)</option>
+                                    <option value="store_refund_count">線下退款/換貨件數 (宗)</option>
+                                </select>
+                            </div>
+
                             <button onclick="loadRefundChart()" class="btn btn-primary"
                                 style="padding: 0.5rem 1.5rem; height: 38px;">
                                 <i class="fas fa-sync-alt"></i> 生成圖表
@@ -1705,6 +1744,27 @@
                         });
                         checkboxContainer.innerHTML = html;
                     }
+
+                    // 3. 填充退款面板的單店下拉框 (STORE_ONLY 模式用)
+                    const refundStoreSel = document.getElementById('refundStoreId');
+                    if (refundStoreSel) {
+                        refundStoreSel.innerHTML = optionsHtml;
+                    }
+
+                    // 4. 【新增】填充退款面板的多店對比 Checkbox (STORES_COMPARE 模式用)
+                    const refundCompareCheckboxContainer = document.getElementById('refundStoreCheckboxes');
+                    if (refundCompareCheckboxContainer && result.data.length > 0) {
+                        let html = '';
+                        result.data.forEach(store => {
+                            html += `
+                        <label style="display: flex; align-items: center; gap: 0.3rem; cursor: pointer; font-size: 0.9rem; background: #f8f9fa; padding: 0.3rem 0.6rem; border-radius: 4px; border: 1px solid #e9ecef; margin-right: 0.5rem; margin-bottom: 0.5rem;">
+                            <input type="checkbox" class="refund-store-cb" value="${store.storeId}" style="accent-color: var(--gold); width: 16px; height: 16px;">
+                            <span>${store.name}</span>
+                        </label>
+                    `;
+                        });
+                        refundCompareCheckboxContainer.innerHTML = html;
+                    }
                 }
             } catch (error) {
                 console.error('加載門店列表失敗:', error);
@@ -2383,8 +2443,6 @@
         async function loadRefundChart() {
             const startDateInput = document.getElementById('refundStartDate');
             const endDateInput = document.getElementById('refundEndDate');
-
-            // 如果輸入框為空，使用默認值（最近一個月）
             let startDate = startDateInput.value;
             let endDate = endDateInput.value;
 
@@ -2394,19 +2452,46 @@
                 start.setMonth(start.getMonth() - 1);
                 startDate = start.toISOString().split('T')[0];
                 endDate = end.toISOString().split('T')[0];
-
-                // 回填到輸入框
                 if (startDateInput) startDateInput.value = startDate;
                 if (endDateInput) endDateInput.value = endDate;
             }
 
             const mode = document.getElementById('refundCompareMode').value;
 
+            // ✅ 構建 URL
+            let url = `/admin/api/dashboard/refund-trend?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
+
+            if (mode === 'STORE_ONLY') {
+                const storeId = document.getElementById('refundStoreId').value;
+                if (storeId) {
+                    url += `&storeId=${storeId}`;
+                } else {
+                    if (typeof showNotification === 'function') showNotification('❌ 請選擇一家門店', true);
+                    return;
+                }
+            }
+            // 處理多店對比模式
+            else if (mode === 'STORES_COMPARE') {
+                const checkboxes = document.querySelectorAll('.refund-store-cb:checked');
+                const storeIds = Array.from(checkboxes).map(cb => cb.value);
+                const metric = document.getElementById('refundCompareMetric').value;
+
+                if (storeIds.length === 0) {
+                    if (typeof showNotification === 'function') showNotification('❌ 請至少選擇一家門店進行對比', true);
+                    return;
+                }
+
+                // 附加多個 storeId 參數
+                storeIds.forEach(id => {
+                    url += `&storeIds=${id}`;
+                });
+                // 附加指標參數
+                url += `&metric=${metric}`;
+            }
+
             try {
-                const url = `/admin/api/dashboard/refund-trend?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
                 const res = await fetch(url);
                 const data = await res.json();
-
                 if (data.success) {
                     renderRefundECharts(data);
                 } else {
@@ -2448,13 +2533,12 @@
         }
 
         /**
-         * 構建退款圖表 option（抽成獨立函數，方便 resize 重算）
-         * ★ 已升級為雙 Y 軸 + 動態系列 + 固定柱寬 + 橫向滾動 (dataZoom)
+         * 構建退款圖表 option（完整修復版：支持單線、對比及線下細項拆分）
          */
         function buildRefundOption(data) {
             const chartDom = document.getElementById('refundChartContainer');
             const totalDays = data.dates.length;
-            const seriesCount = data.series.length;          // 1=單線, 2=對比
+            const seriesCount = data.series.length;          // 1=單線, 2=對比, 3+=線下細項
 
             // 單線每組更窄 → 一屏能看更多天；對比每組更寬
             const containerWidth = chartDom ? chartDom.clientWidth : 1000;
@@ -2468,57 +2552,96 @@
             const endValue = totalDays - 1;
             const needScroll = totalDays > visibleCount;
 
-            // 調色板
-            const REFUND_COLORS = ['#dc3545', '#fd7e14']; // 紅色系 & 橙色系
+            // 【修改】擴展調色板，支持更多系列
+            const REFUND_COLORS = [
+                '#dc3545', // 紅色：總退款/線上 (柱狀)
+                '#28a745', // 綠色：純現金退款 (折線)
+                '#007bff', // 藍色：換貨抵扣 (折線)
+                '#fd7e14', // 橙色：備用/線下
+                '#6f42c1', // 紫色：備用
+                '#17a2b8'  // 青色：備用
+            ];
 
             const legendData = [];
             const seriesArr = [];
 
-            // ★ 核心：動態生成 Series 數組 (每個渠道生成 1個柱狀圖 + 1個折線圖)
+            // ★ 核心：動態生成 Series 數組
             data.series.forEach((s, idx) => {
                 const color = REFUND_COLORS[idx % REFUND_COLORS.length];
 
-                // 1. 柱狀圖：退款金額 (綁定左軸 yAxisIndex: 0)
-                const barName = `${s.name} (金額)`;
-                legendData.push(barName);
-                seriesArr.push({
-                    name: barName,
-                    type: 'bar',
+                // 判斷是否為「總額」或「主要渠道」系列，用於決定顯示為柱狀圖還是折線圖
+                // 邏輯：如果名稱包含「總退款」或是前兩個系列（通常在對比模式下），則顯示為柱狀圖
+                const isBarChart = s.name.includes('總退款') || s.name.includes('線上') || s.name.includes('線下') || idx < 2;
+
+                // 1. 金額系列 (綁定左軸 yAxisIndex: 0)
+                const amountName = `${s.name} (金額)`;
+                legendData.push(amountName);
+
+                let amountSeries = {
+                    name: amountName,
+                    type: isBarChart ? 'bar' : 'line', // 主要渠道用柱狀，細項用折線
                     yAxisIndex: 0,
                     data: s.data,
-                    barMaxWidth: 20,
-                    barMinWidth: 8,
-                    barGap: seriesCount === 1 ? '0%' : '20%',
                     itemStyle: {
-                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            { offset: 0, color: color },
-                            { offset: 1, color: adjustColorOpacity(color, 0.7) } // 漸變效果
-                        ]),
-                        borderRadius: [4, 4, 0, 0]
+                        color: isBarChart ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: color},
+                            {offset: 1, color: adjustColorOpacity(color, 0.7)}
+                        ]) : color,
+                        borderRadius: isBarChart ? [4, 4, 0, 0] : 0
                     }
-                });
+                };
 
-                // 2. 折線圖：退款件數 (綁定右軸 yAxisIndex: 1)
-                const lineName = `${s.name} (件數)`;
-                legendData.push(lineName);
-                seriesArr.push({
-                    name: lineName,
-                    type: 'line',
-                    yAxisIndex: 1,
-                    data: s.countData || [], // 防止後端未返回 countData 時報錯
-                    smooth: true,
-                    symbol: 'circle',
-                    symbolSize: 6,
-                    lineStyle: { width: 2, type: 'dashed', color: color },
-                    itemStyle: { color: color },
-                    z: 10 // 確保折線在柱狀圖上方顯示
-                });
+                if (isBarChart) {
+                    amountSeries.barMaxWidth = 20;
+                    amountSeries.barMinWidth = 8;
+                    amountSeries.barGap = seriesCount <= 2 ? '20%' : '10%'; // 系列多時間距縮小
+                } else {
+                    // 折線圖樣式優化
+                    amountSeries.smooth = true;
+                    amountSeries.symbol = 'circle';
+                    amountSeries.symbolSize = 6;
+                    amountSeries.lineStyle = {width: 2, type: 'dashed'};
+                }
+
+                seriesArr.push(amountSeries);
+
+                // 【新增檢查】：判斷該系列的件數數據是否全為 0
+                // 如果是全 0（例如線下純現金退款的件數），則跳過生成件數折線圖
+                const hasValidCountData = s.countData && s.countData.some(val => val !== 0);
+
+                if (hasValidCountData) {
+                    // 2. 件數系列 (綁定右軸 yAxisIndex: 1)
+                    const countName = `${s.name} (件數)`;
+                    legendData.push(countName);
+
+                    let countSeries = {
+                        name: countName,
+                        type: 'line',
+                        yAxisIndex: 1,
+                        data: s.countData || [],
+                        smooth: true,
+                        symbol: 'circle',
+                        symbolSize: 6,
+                        lineStyle: {width: 2, type: 'solid', color: color}, // 實線表示實際發生次數
+                        itemStyle: {color: color},
+                        z: 10 // 確保折線在柱狀圖上方顯示
+                    };
+
+                    // 可選優化：如果是細項折線圖，可以隱藏其件數線以保持清爽，或者將其設為更細的線
+                    if (!isBarChart) {
+                        countSeries.lineStyle.width = 1;
+                        countSeries.lineStyle.type = 'dotted';
+                        countSeries.symbolSize = 4;
+                    }
+
+                    seriesArr.push(countSeries);
+                }
             });
 
             return {
                 tooltip: {
                     trigger: 'axis',
-                    axisPointer: { type: 'cross' },
+                    axisPointer: {type: 'cross'},
                     formatter: function (params) {
                         let res = params[0].name + '<br/>';
                         params.forEach(item => {
@@ -2526,8 +2649,11 @@
                                 res += item.marker + item.seriesName + ': HK$ ' +
                                     new Intl.NumberFormat('zh-HK').format(item.value) + '<br/>';
                             } else {
-                                res += item.marker + item.seriesName + ': ' +
-                                    item.value + ' 宗<br/>';
+                                // 只有當值大於 0 時才顯示件數，避免 tooltip 出現 "0 宗"
+                                if (item.value > 0) {
+                                    res += item.marker + item.seriesName + ': ' +
+                                        item.value + ' 宗<br/>';
+                                }
                             }
                         });
                         return res;
@@ -2536,7 +2662,8 @@
                 legend: {
                     data: legendData,
                     bottom: 0,
-                    type: 'scroll' // 當系列過多時允許滾動
+                    type: 'scroll', // 當系列過多時允許滾動
+                    textStyle: {fontSize: 11}
                 },
                 grid: {
                     left: '3%',
@@ -2552,16 +2679,16 @@
                         xAxisIndex: 0,
                         startValue: startValue,
                         endValue: endValue,
-                        zoomLock: true,        // ★ 鎖定窗口大小 = 柱寬固定，只能平移不能縮放
+                        zoomLock: true,
                         brushSelect: false,
                         height: 22,
                         bottom: 34,
-                        handleStyle: { color: '#dc3545', borderColor: '#b8972b' },
-                        moveHandleStyle: { color: '#dc3545' },
+                        handleStyle: {color: '#dc3545', borderColor: '#b8972b'},
+                        moveHandleStyle: {color: '#dc3545'},
                         fillerColor: 'rgba(220, 53, 69, 0.12)',
                         borderColor: '#e9ecef',
                         backgroundColor: 'rgba(248, 249, 250, 0.6)',
-                        textStyle: { color: '#6c757d', fontSize: 10 },
+                        textStyle: {color: '#6c757d', fontSize: 10},
                         labelFormatter: function (val) {
                             return data.dates[val] || '';
                         }
@@ -2571,9 +2698,9 @@
                         xAxisIndex: 0,
                         startValue: startValue,
                         endValue: endValue,
-                        zoomOnMouseWheel: false,  // ★ 關閉滾輪縮放（防止誤改柱寬）
-                        moveOnMouseWheel: true,   // ★ 開啟滾輪橫向平移
-                        moveOnMouseMove: true     // 按住拖動也可平移
+                        zoomOnMouseWheel: false,
+                        moveOnMouseWheel: true,
+                        moveOnMouseMove: true
                     }
                 ] : [],
                 xAxis: {
@@ -2581,7 +2708,7 @@
                     data: data.dates,
                     axisLabel: {
                         rotate: 45,
-                        hideOverlap: true, // ★ 標籤過密時自動隱藏，避免重疊
+                        hideOverlap: true,
                         fontSize: 11
                     }
                 },
@@ -2596,15 +2723,15 @@
                                 return (value / 10000).toFixed(1) + '萬';
                             }
                         },
-                        splitLine: { lineStyle: { type: 'dashed' } }
+                        splitLine: {lineStyle: {type: 'dashed'}}
                     },
                     {
                         type: 'value',
                         name: '退款件數 (宗)',
                         position: 'right',
-                        minInterval: 1, // 確保件數顯示為整數
-                        axisLabel: { formatter: '{value} 宗' },
-                        splitLine: { show: false } // 隱藏右側網格線，保持圖表清爽
+                        minInterval: 1,
+                        axisLabel: {formatter: '{value} 宗'},
+                        splitLine: {show: false}
                     }
                 ],
                 series: seriesArr
@@ -2621,6 +2748,22 @@
             return `rgba(${r}, ${g}, ${b}, ${opacity})`;
         }
 
+        // 控制退款面板門店選擇器的顯示/隱藏
+        function toggleRefundStoreSelector() {
+            const mode = document.getElementById('refundCompareMode').value;
+            const singleSelector = document.getElementById('refundStoreSelector');
+            const compareSelector = document.getElementById('refundStoresCompareSelector');
+
+            if (singleSelector) singleSelector.style.display = 'none';
+            if (compareSelector) compareSelector.style.display = 'none';
+
+            if (mode === 'STORE_ONLY') {
+                if (singleSelector) singleSelector.style.display = 'block';
+            } else if (mode === 'STORES_COMPARE') {
+                if (compareSelector) compareSelector.style.display = 'block';
+            }
+        }
+
         // ==========================================
         // 5. 頁面初始化
         // ===========================================
@@ -2634,29 +2777,32 @@
             const endStr = endDate.toISOString().split('T')[0];
             const startStr = startDate.toISOString().split('T')[0];
 
-            // ① 營收面板預填
+            //  營收面板預填
             const endDateInput = document.getElementById('chartEndDate');
             const startDateInput = document.getElementById('chartStartDate');
             if (endDateInput) endDateInput.value = endStr;
             if (startDateInput) startDateInput.value = startStr;
 
-            // ② ★ 出售申請面板預填（同樣 30 天，打開即出圖）
+            //  出售申請面板預填（同樣 30 天，打開即出圖）
             const appEndDateInput = document.getElementById('appEndDate');
             const appStartDateInput = document.getElementById('appStartDate');
             if (appEndDateInput) appEndDateInput.value = endStr;
             if (appStartDateInput) appStartDateInput.value = startStr;
 
-            // ③ ★ 訂單量面板預填（同樣 30 天）
+            //  訂單量面板預填（同樣 30 天）
             const orderEndDateInput = document.getElementById('orderEndDate');
             const orderStartDateInput = document.getElementById('orderStartDate');
             if (orderEndDateInput) orderEndDateInput.value = endStr;
             if (orderStartDateInput) orderStartDateInput.value = startStr;
 
-            // 【新增】退款面板預填日期 (最近一個月)
+            // 退款面板預填日期 (最近一個月)
             const refundEndDateInput = document.getElementById('refundEndDate');
             const refundStartDateInput = document.getElementById('refundStartDate');
-            if (refundEndDateInput) refundEndDateInput.value = endStr; // 使用上方定義的 endStr
-            if (refundStartDateInput) refundStartDateInput.value = startStr; // 使用上方定義的 startStr
+            if (refundEndDateInput) refundEndDateInput.value = endStr;
+            if (refundStartDateInput) refundStartDateInput.value = startStr;
+
+            // 【關鍵】頁面加載時，根據默認選項決定是否顯示門店下拉框
+            toggleRefundStoreSelector();
 
 
             // 加載門店列表填充下拉框

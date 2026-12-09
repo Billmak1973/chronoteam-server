@@ -777,6 +777,7 @@ public class AdminDashboardController {
 
     /**
      * API: 獲取售後退款趨勢數據 (雙Y軸版：金額 + 件數)
+     * 支持模式: ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE, STORE_ONLY
      */
     @GetMapping("/api/dashboard/refund-trend")
     @ResponseBody
@@ -785,18 +786,15 @@ public class AdminDashboardController {
             @org.springframework.web.bind.annotation.RequestParam LocalDate startDate,
             @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
             @org.springframework.web.bind.annotation.RequestParam LocalDate endDate,
-            @org.springframework.web.bind.annotation.RequestParam String mode // ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE
+            @org.springframework.web.bind.annotation.RequestParam String mode, // ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE, STORE_ONLY
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long storeId //指定門店ID，僅當 mode=STORE_ONLY 時生效
     ) {
         if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
         }
 
         try {
-            // 1. 查詢指定日期範圍內的日報表
-            List<DailyBusinessReport> reports = dailyReportRepo.findByReportDateBetween(startDate, endDate);
-            reports.sort(Comparator.comparing(DailyBusinessReport::getReportDate));
-
-            // 2. 構建連續日期標籤序列 (X軸)，確保前端圖表不會斷層
+            // 1. 構建連續日期標籤序列 (X軸)，確保前端圖表不會斷層
             List<String> dates = new ArrayList<>();
             LocalDate curr = startDate;
             while (!curr.isAfter(endDate)) {
@@ -804,71 +802,144 @@ public class AdminDashboardController {
                 curr = curr.plusDays(1);
             }
 
-            // 3. 將數據轉換為 Map<LocalDate, Report> 以便 O(1) 查找
-            Map<LocalDate, DailyBusinessReport> reportMap = reports.stream()
-                    .collect(Collectors.toMap(DailyBusinessReport::getReportDate, r -> r));
-
             List<Map<String, Object>> seriesList = new ArrayList<>();
 
-            // === 輔助函數 A：提取退款金額 ===
-            java.util.function.Function<LocalDate, BigDecimal> getAmountValue = (date) -> {
-                DailyBusinessReport r = reportMap.get(date);
-                if (r == null) return BigDecimal.ZERO;
-                switch (mode) {
-                    case "ONLINE_ONLY": return r.getOnlineRefundAmount() != null ? r.getOnlineRefundAmount() : BigDecimal.ZERO;
-                    case "OFFLINE_ONLY": return r.getOfflineRefundAmount() != null ? r.getOfflineRefundAmount() : BigDecimal.ZERO;
-                    case "TOTAL_ONLY": return r.getTotalRefundAmount() != null ? r.getTotalRefundAmount() : BigDecimal.ZERO;
-                    default: return BigDecimal.ZERO;
+            // ==========================================
+            // 場景 A: 指定線下門店 (STORE_ONLY)
+            // ==========================================
+            if ("STORE_ONLY".equals(mode)) {
+                if (storeId == null) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "STORE_ONLY 模式必須提供 storeId 參數"));
                 }
-            };
 
-            // === 輔助函數 B：提取退款件數 (新增) ===
-            java.util.function.Function<LocalDate, Integer> getCountValue = (date) -> {
-                DailyBusinessReport r = reportMap.get(date);
-                if (r == null) return 0;
-                switch (mode) {
-                    case "ONLINE_ONLY": return r.getOnlineRefundCount() != null ? r.getOnlineRefundCount() : 0;
-                    case "OFFLINE_ONLY": return r.getOfflineRefundCount() != null ? r.getOfflineRefundCount() : 0;
-                    case "TOTAL_ONLY": return r.getTotalRefundCount() != null ? r.getTotalRefundCount() : 0;
-                    default: return 0;
+                // 【性能優化】：一次性查出該門店在日期範圍內的所有報表，避免循環查庫
+                List<StoreDailyReport> storeReports = storeReportRepo.findByStore_StoreIdAndReportDateBetween(storeId, startDate, endDate);
+                Map<LocalDate, StoreDailyReport> storeReportMap = storeReports.stream()
+                        .collect(Collectors.toMap(StoreDailyReport::getReportDate, r -> r));
+
+                // 輔助函數：提取指定門店的退款金額
+                java.util.function.Function<LocalDate, BigDecimal> getStoreAmount = (date) -> {
+                    StoreDailyReport r = storeReportMap.get(date);
+                    return (r != null && r.getStoreRefundAmount() != null) ? r.getStoreRefundAmount() : BigDecimal.ZERO;
+                };
+                // 輔助函數：提取指定門店的純現金退款
+                java.util.function.Function<LocalDate, BigDecimal> getStorePureAmount = (date) -> {
+                    StoreDailyReport r = storeReportMap.get(date);
+                    return (r != null && r.getStorePureRefundAmount() != null) ? r.getStorePureRefundAmount() : BigDecimal.ZERO;
+                };
+                // 輔助函數：提取指定門店的換貨抵扣
+                java.util.function.Function<LocalDate, BigDecimal> getStoreExchangeAmount = (date) -> {
+                    StoreDailyReport r = storeReportMap.get(date);
+                    return (r != null && r.getStoreExchangeDeductionAmount() != null) ? r.getStoreExchangeDeductionAmount() : BigDecimal.ZERO;
+                };
+                // 輔助函數：提取指定門店的退款件數
+                java.util.function.Function<LocalDate, Integer> getStoreCount = (date) -> {
+                    StoreDailyReport r = storeReportMap.get(date);
+                    return (r != null && r.getStoreRefundCount() != null) ? r.getStoreRefundCount() : 0;
+                };
+
+                // 1. 線下總退款 (主柱狀圖 + 主件數折線)
+                List<BigDecimal> storeTotalAmounts = dates.stream().map(d -> getStoreAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                List<Integer> storeCounts = dates.stream().map(d -> getStoreCount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                seriesList.add(buildSeries("線下總退款", dates, storeTotalAmounts, storeCounts));
+
+                // 2. 線下純現金退款 (折線圖 - 僅金額，件數設為 0)
+                List<BigDecimal> storePureAmounts = dates.stream().map(d -> getStorePureAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                List<Integer> zeroCounts = new ArrayList<>(Collections.nCopies(dates.size(), 0));
+                seriesList.add(buildSeries("線下純現金退款", dates, storePureAmounts, zeroCounts));
+
+                // 3. 線下換貨抵扣 (折線圖 - 僅金額，件數設為 0)
+                List<BigDecimal> storeExchangeAmounts = dates.stream().map(d -> getStoreExchangeAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                seriesList.add(buildSeries("線下換貨抵扣", dates, storeExchangeAmounts, zeroCounts));
+
+            }
+            // ==========================================
+            // 場景 B: 平台匯總 / 線上線下對比 (使用 DailyBusinessReport)
+            // ==========================================
+            else {
+                // 查詢全平台每日業務報表
+                List<DailyBusinessReport> reports = dailyReportRepo.findByReportDateBetween(startDate, endDate);
+                reports.sort(Comparator.comparing(DailyBusinessReport::getReportDate));
+
+                // 轉換為 Map<LocalDate, Report> 以便 O(1) 查找
+                Map<LocalDate, DailyBusinessReport> reportMap = reports.stream()
+                        .collect(Collectors.toMap(DailyBusinessReport::getReportDate, r -> r));
+
+                // === 輔助函數 A：提取退款金額 ===
+                java.util.function.Function<LocalDate, BigDecimal> getOnlineAmount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getOnlineRefundAmount() != null) ? r.getOnlineRefundAmount() : BigDecimal.ZERO;
+                };
+                java.util.function.Function<LocalDate, BigDecimal> getOfflineAmount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getOfflineRefundAmount() != null) ? r.getOfflineRefundAmount() : BigDecimal.ZERO;
+                };
+                java.util.function.Function<LocalDate, BigDecimal> getOfflinePureAmount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getOfflinePureRefundAmount() != null) ? r.getOfflinePureRefundAmount() : BigDecimal.ZERO;
+                };
+                java.util.function.Function<LocalDate, BigDecimal> getOfflineExchangeAmount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getOfflineExchangeDeductionAmount() != null) ? r.getOfflineExchangeDeductionAmount() : BigDecimal.ZERO;
+                };
+                java.util.function.Function<LocalDate, BigDecimal> getTotalAmount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getTotalRefundAmount() != null) ? r.getTotalRefundAmount() : BigDecimal.ZERO;
+                };
+
+                // === 輔助函數 B：提取退款件數 ===
+                java.util.function.Function<LocalDate, Integer> getOnlineCount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getOnlineRefundCount() != null) ? r.getOnlineRefundCount() : 0;
+                };
+                java.util.function.Function<LocalDate, Integer> getOfflineCount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getOfflineRefundCount() != null) ? r.getOfflineRefundCount() : 0;
+                };
+                java.util.function.Function<LocalDate, Integer> getTotalCount = (date) -> {
+                    DailyBusinessReport r = reportMap.get(date);
+                    return (r != null && r.getTotalRefundCount() != null) ? r.getTotalRefundCount() : 0;
+                };
+
+                // 4. 根據模式構建 Series
+                if ("ONLINE_VS_OFFLINE".equals(mode)) {
+                    // --- 線上系列 ---
+                    List<BigDecimal> onlineAmounts = dates.stream().map(d -> getOnlineAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    List<Integer> onlineCounts = dates.stream().map(d -> getOnlineCount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    seriesList.add(buildSeries("線上總退款", dates, onlineAmounts, onlineCounts));
+
+                    // --- 線下系列 ---
+                    List<BigDecimal> offlineAmounts = dates.stream().map(d -> getOfflineAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    List<Integer> offlineCounts = dates.stream().map(d -> getOfflineCount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    seriesList.add(buildSeries("線下總退款", dates, offlineAmounts, offlineCounts));
+
+                } else if ("OFFLINE_ONLY".equals(mode)) {
+                    // 【核心修改】線下模式拆分為三個系列，以便前端展示細節
+
+                    // 1. 線下總退款 (主柱狀圖 + 主件數折線)
+                    List<BigDecimal> offlineTotalAmounts = dates.stream().map(d -> getOfflineAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    List<Integer> offlineTotalCounts = dates.stream().map(d -> getOfflineCount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    seriesList.add(buildSeries("線下總退款", dates, offlineTotalAmounts, offlineTotalCounts));
+
+                    // 2. 線下純現金退款 (折線圖 1 - 僅金額，件數設為 0)
+                    List<BigDecimal> offlinePureAmounts = dates.stream().map(d -> getOfflinePureAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    List<Integer> zeroCounts = new ArrayList<>(Collections.nCopies(dates.size(), 0));
+                    seriesList.add(buildSeries("線下純現金退款", dates, offlinePureAmounts, zeroCounts));
+
+                    // 3. 線下換貨抵扣 (折線圖 2 - 僅金額，件數設為 0)
+                    List<BigDecimal> offlineExchangeAmounts = dates.stream().map(d -> getOfflineExchangeAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    seriesList.add(buildSeries("線下換貨抵扣", dates, offlineExchangeAmounts, zeroCounts));
+
+                } else if ("ONLINE_ONLY".equals(mode)) {
+                    List<BigDecimal> amounts = dates.stream().map(d -> getOnlineAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    List<Integer> counts = dates.stream().map(d -> getOnlineCount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    seriesList.add(buildSeries("線上總退款", dates, amounts, counts));
+
+                } else { // TOTAL_ONLY or default
+                    List<BigDecimal> amounts = dates.stream().map(d -> getTotalAmount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    List<Integer> counts = dates.stream().map(d -> getTotalCount.apply(LocalDate.parse(d))).collect(Collectors.toList());
+                    seriesList.add(buildSeries("全平台總退款", dates, amounts, counts));
                 }
-            };
-
-            // 4. 根據模式構建 Series
-            if ("ONLINE_VS_OFFLINE".equals(mode)) {
-                // --- 線上系列 ---
-                List<BigDecimal> onlineAmounts = dates.stream()
-                        .map(d -> getAmountValue.apply(LocalDate.parse(d)))
-                        .collect(Collectors.toList());
-                List<Integer> onlineCounts = dates.stream()
-                        .map(d -> getCountValue.apply(LocalDate.parse(d)))
-                        .collect(Collectors.toList());
-                seriesList.add(buildSeries("線上總退款", dates, onlineAmounts, onlineCounts));
-
-                // --- 線下系列 ---
-                List<BigDecimal> offlineAmounts = dates.stream()
-                        .map(d -> getAmountValue.apply(LocalDate.parse(d)))
-                        .collect(Collectors.toList());
-                List<Integer> offlineCounts = dates.stream()
-                        .map(d -> getCountValue.apply(LocalDate.parse(d)))
-                        .collect(Collectors.toList());
-                seriesList.add(buildSeries("線下總退款", dates, offlineAmounts, offlineCounts));
-
-            } else {
-                // --- 單一系列 ---
-                List<BigDecimal> singleAmounts = dates.stream()
-                        .map(d -> getAmountValue.apply(LocalDate.parse(d)))
-                        .collect(Collectors.toList());
-                List<Integer> singleCounts = dates.stream()
-                        .map(d -> getCountValue.apply(LocalDate.parse(d)))
-                        .collect(Collectors.toList());
-
-                String name = "";
-                if ("ONLINE_ONLY".equals(mode)) name = "線上總退款";
-                else if ("OFFLINE_ONLY".equals(mode)) name = "線下總退款";
-                else if ("TOTAL_ONLY".equals(mode)) name = "全平台總退款";
-
-                seriesList.add(buildSeries(name, dates, singleAmounts, singleCounts));
             }
 
             Map<String, Object> response = new HashMap<>();
@@ -895,5 +966,4 @@ public class AdminDashboardController {
         s.put("countData", countData);  // 對應右 Y 軸：退款件數 (宗)
         return s;
     }
-
 }
