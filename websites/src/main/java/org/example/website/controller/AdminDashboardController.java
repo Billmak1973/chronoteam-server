@@ -7,6 +7,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.math.BigDecimal;
@@ -25,17 +26,19 @@ public class AdminDashboardController {
     private final StoreDailyReportRepository storeReportRepo;
     private final OrderRepository orderRepo;
     private final OfflineStoreRepository offlineStoreRepository;
+    private final StoreDailyReportRepository storeDailyReportRepository;
 
     public AdminDashboardController(SellApplicationRepository sellApplicationRepository,
                                     DailyBusinessReportRepository dailyReportRepo,
                                     StoreDailyReportRepository storeReportRepo,
                                     OrderRepository orderRepo,
-                                    OfflineStoreRepository offlineStoreRepository) {
+                                    OfflineStoreRepository offlineStoreRepository, StoreDailyReportRepository storeDailyReportRepository) {
         this.sellApplicationRepository = sellApplicationRepository;
         this.dailyReportRepo = dailyReportRepo;
         this.storeReportRepo = storeReportRepo;
         this.orderRepo = orderRepo;
         this.offlineStoreRepository = offlineStoreRepository;
+        this.storeDailyReportRepository = storeDailyReportRepository;
     }
 
     @GetMapping("/dashboard")
@@ -1055,5 +1058,351 @@ public class AdminDashboardController {
         s.put("data", amountData);      // 對應左 Y 軸：退款金額 (HK$)
         s.put("countData", countData);  // 對應右 Y 軸：退款件數 (宗)
         return s;
+    }
+
+    /**
+     * API: 獲取總收購支出趨勢圖表數據
+     * 支持模式：ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE,
+     *           STORE_C2B_B2B_DETAIL (支持單店/多店聚合), STORES_METRIC_COMPARE (多店單指標對比)
+     */
+    @GetMapping("/api/dashboard/acquisition-cost-trend")
+    @ResponseBody
+    public ResponseEntity<?> getAcquisitionCostTrend(
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @RequestParam LocalDate startDate,
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @RequestParam LocalDate endDate,
+            @RequestParam String mode,
+            // 🌟 核心修改：改為接收 List，兼容舊的單店查詢與新的多店對比
+            @RequestParam(required = false) List<Long> storeIds,
+            // 🌟 新增：指標參數，僅在 STORES_METRIC_COMPARE 模式下使用
+            @RequestParam(required = false) String metric
+    ) {
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
+        }
+
+        try {
+            // 1. 生成連續日期序列 (X軸)
+            List<String> dates = new ArrayList<>();
+            LocalDate curr = startDate;
+            while (!curr.isAfter(endDate)) {
+                dates.add(curr.toString());
+                curr = curr.plusDays(1);
+            }
+
+            // 2. 查詢全平台每日報表 (原有邏輯保持不變)
+            List<DailyBusinessReport> reports = dailyReportRepo.findByReportDateBetween(startDate, endDate);
+            Map<LocalDate, DailyBusinessReport> reportMap = reports.stream()
+                    .collect(Collectors.toMap(DailyBusinessReport::getReportDate, r -> r));
+
+            // ==========================================
+            // 【場景 A】門店細節模式 (STORE_C2B_B2B_DETAIL)
+            // 邏輯：若傳入 storeIds 則聚合指定門店；若未傳入則聚合所有門店
+            // ==========================================
+            if ("STORE_C2B_B2B_DETAIL".equals(mode)) {
+                List<StoreDailyReport> storeReports;
+
+                if (storeIds != null && !storeIds.isEmpty()) {
+                    // 調用 Repository 的按門店列表+日期範圍查詢方法
+                    storeReports = storeDailyReportRepository
+                            .findByStore_StoreIdInAndReportDateBetween(storeIds, startDate, endDate);
+                } else {
+                    // 保持原有的全部門店查詢邏輯
+                    storeReports = storeDailyReportRepository
+                            .findByReportDateBetween(startDate, endDate);
+                }
+
+                // 按日期聚合數據 (無論是單店還是多店，這裡都統一用 Map 按日期匯總成一條線)
+                Map<LocalDate, StoreDailyReport> aggregatedStoreMap = new HashMap<>();
+                for (StoreDailyReport sr : storeReports) {
+                    LocalDate d = sr.getReportDate();
+                    StoreDailyReport agg = aggregatedStoreMap.computeIfAbsent(d, k -> {
+                        StoreDailyReport empty = new StoreDailyReport();
+                        empty.setReportDate(k);
+                        empty.setStoreC2bAcquisitionCost(BigDecimal.ZERO);
+                        empty.setStoreAcceptedSellApplications(0);
+                        empty.setStoreC2bAcquiredQuantity(0);
+                        empty.setStoreNewSellApplications(0);
+                        empty.setStorePurchaseCost(BigDecimal.ZERO);
+                        empty.setStoreCompletedPurchaseOrders(0);
+                        empty.setStorePurchasedQuantity(0);
+                        empty.setStoreTotalAcquisitionCost(BigDecimal.ZERO);
+                        empty.setStoreTotalAcquiredQuantity(0);
+                        return empty;
+                    });
+
+                    // 累加各指標
+                    agg.setStoreC2bAcquisitionCost(agg.getStoreC2bAcquisitionCost().add(sr.getStoreC2bAcquisitionCost()));
+                    agg.setStoreAcceptedSellApplications(agg.getStoreAcceptedSellApplications() + sr.getStoreAcceptedSellApplications());
+                    agg.setStoreC2bAcquiredQuantity(agg.getStoreC2bAcquiredQuantity() + sr.getStoreC2bAcquiredQuantity());
+                    agg.setStoreNewSellApplications(agg.getStoreNewSellApplications() + sr.getStoreNewSellApplications());
+                    agg.setStorePurchaseCost(agg.getStorePurchaseCost().add(sr.getStorePurchaseCost()));
+                    agg.setStoreCompletedPurchaseOrders(agg.getStoreCompletedPurchaseOrders() + sr.getStoreCompletedPurchaseOrders());
+                    agg.setStorePurchasedQuantity(agg.getStorePurchasedQuantity() + sr.getStorePurchasedQuantity());
+                    agg.setStoreTotalAcquisitionCost(agg.getStoreTotalAcquisitionCost().add(sr.getStoreTotalAcquisitionCost()));
+                    agg.setStoreTotalAcquiredQuantity(agg.getStoreTotalAcquiredQuantity() + sr.getStoreTotalAcquiredQuantity());
+                }
+
+                List<Map<String, Object>> seriesList = new ArrayList<>();
+
+                // C2B 指標系列
+                seriesList.add(buildSeries("C2B 散客收購金額 (HK$)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? r.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                        }).collect(Collectors.toList())));
+
+                seriesList.add(buildSeries("C2B 成功採納單數 (筆)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? new BigDecimal(r.getStoreAcceptedSellApplications()) : BigDecimal.ZERO;
+                        }).collect(Collectors.toList()), true));
+
+                seriesList.add(buildSeries("C2B 入庫件數 (隻)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? new BigDecimal(r.getStoreC2bAcquiredQuantity()) : BigDecimal.ZERO;
+                        }).collect(Collectors.toList()), true));
+
+                seriesList.add(buildSeries("C2B 新增申請數 (潛在客源)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? new BigDecimal(r.getStoreNewSellApplications()) : BigDecimal.ZERO;
+                        }).collect(Collectors.toList()), true));
+
+                // B2B 指標系列
+                seriesList.add(buildSeries("B2B 供應商採購成本 (HK$)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? r.getStorePurchaseCost() : BigDecimal.ZERO;
+                        }).collect(Collectors.toList())));
+
+                seriesList.add(buildSeries("B2B 完成訂單筆數", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? new BigDecimal(r.getStoreCompletedPurchaseOrders()) : BigDecimal.ZERO;
+                        }).collect(Collectors.toList()), true));
+
+                seriesList.add(buildSeries("B2B 進貨件數 (隻)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? new BigDecimal(r.getStorePurchasedQuantity()) : BigDecimal.ZERO;
+                        }).collect(Collectors.toList()), true));
+
+                // 綜合指標
+                seriesList.add(buildSeries("門店總收購成本 (C2B+B2B)", dates,
+                        dates.stream().map(d -> {
+                            StoreDailyReport r = aggregatedStoreMap.get(LocalDate.parse(d));
+                            return r != null ? r.getStoreTotalAcquisitionCost() : BigDecimal.ZERO;
+                        }).collect(Collectors.toList())));
+
+                Map<String, Object> response = new HashMap<>();
+                response.put("success", true);
+                response.put("dates", dates);
+                response.put("series", seriesList);
+                return ResponseEntity.ok(response);
+            }
+
+            // ==========================================
+            // 【場景 B】多店單指標對比模式 (STORES_METRIC_COMPARE)
+            // 邏輯：必須指定 metric，且至少選擇 2 間門店，返回多條折線
+            // ==========================================
+            if ("STORES_METRIC_COMPARE".equals(mode)) {
+                // ✅ 核心校驗
+                if (metric == null || metric.trim().isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "多店對比模式必須指定 metric 參數"));
+                }
+                if (storeIds == null || storeIds.size() < 2) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "多店對比模式必須選擇至少 2 間門店"));
+                }
+
+                // 批量查詢指定門店的日報表
+                List<StoreDailyReport> allStoreReports = storeDailyReportRepository
+                        .findByStore_StoreIdInAndReportDateBetween(storeIds, startDate, endDate);
+
+                // 按門店分組聚合: Map<StoreId, Map<Date, Report>>
+                Map<Long, Map<LocalDate, StoreDailyReport>> storeDataMap = new HashMap<>();
+                for (StoreDailyReport sr : allStoreReports) {
+                    Long sId = sr.getStore().getStoreId();
+                    storeDataMap.computeIfAbsent(sId, k -> new HashMap<>()).put(sr.getReportDate(), sr);
+                }
+
+                // 獲取門店名稱映射
+                List<OfflineStore> stores = offlineStoreRepository.findAllById(storeIds);
+                Map<Long, String> storeNameMap = stores.stream()
+                        .collect(Collectors.toMap(OfflineStore::getStoreId, OfflineStore::getName));
+
+                // 定義指標提取器 (根據 metric 參數動態選擇字段)
+                java.util.function.Function<StoreDailyReport, Number> valueExtractor;
+                switch (metric) {
+                    case "store_c2b_acquisition_cost":
+                        valueExtractor = r -> r.getStoreC2bAcquisitionCost() != null ? r.getStoreC2bAcquisitionCost() : BigDecimal.ZERO;
+                        break;
+                    case "store_accepted_sell_applications":
+                        valueExtractor = r -> r.getStoreAcceptedSellApplications() != null ? r.getStoreAcceptedSellApplications() : 0;
+                        break;
+                    case "store_c2b_acquired_quantity":
+                        valueExtractor = r -> r.getStoreC2bAcquiredQuantity() != null ? r.getStoreC2bAcquiredQuantity() : 0;
+                        break;
+                    case "store_new_sell_applications":
+                        valueExtractor = r -> r.getStoreNewSellApplications() != null ? r.getStoreNewSellApplications() : 0;
+                        break;
+                    case "store_purchase_cost":
+                        valueExtractor = r -> r.getStorePurchaseCost() != null ? r.getStorePurchaseCost() : BigDecimal.ZERO;
+                        break;
+                    case "store_completed_purchase_orders":
+                        valueExtractor = r -> r.getStoreCompletedPurchaseOrders() != null ? r.getStoreCompletedPurchaseOrders() : 0;
+                        break;
+                    case "store_purchased_quantity":
+                        valueExtractor = r -> r.getStorePurchasedQuantity() != null ? r.getStorePurchasedQuantity() : 0;
+                        break;
+                    case "store_total_acquired_quantity":
+                        valueExtractor = r -> r.getStoreTotalAcquiredQuantity() != null ? r.getStoreTotalAcquiredQuantity() : 0;
+                        break;
+                    case "store_total_acquisition_cost":
+                    default:
+                        valueExtractor = r -> r.getStoreTotalAcquisitionCost() != null ? r.getStoreTotalAcquisitionCost() : BigDecimal.ZERO;
+                        break;
+                }
+
+                // 為每個門店構建 Series
+                List<Map<String, Object>> seriesList = new ArrayList<>();
+                for (Long storeIdParam : storeIds) {
+                    String storeName = storeNameMap.getOrDefault(storeIdParam, "門店 ID:" + storeIdParam);
+                    Map<LocalDate, StoreDailyReport> dateMap = storeDataMap.get(storeIdParam);
+
+                    List<BigDecimal> dataValues = dates.stream().map(d -> {
+                        if (dateMap == null) return BigDecimal.ZERO;
+                        StoreDailyReport r = dateMap.get(LocalDate.parse(d));
+                        Number val = (r != null) ? valueExtractor.apply(r) : 0;
+                        return val instanceof BigDecimal ? (BigDecimal) val : new BigDecimal(val.toString());
+                    }).collect(Collectors.toList());
+
+                    // 統一使用 buildSeries，標記為非整數類型以保持 ECharts 兼容性
+                    seriesList.add(buildSeries(storeName, dates, dataValues, false));
+                }
+
+                Map<String, Object> response = new HashMap<>();
+                response.put("success", true);
+                response.put("dates", dates);
+                response.put("series", seriesList);
+                return ResponseEntity.ok(response);
+            }
+
+            // ==========================================
+            // 【場景 C】原有其他模式保持不變
+            // ==========================================
+            List<Map<String, Object>> seriesList = new ArrayList<>();
+
+            java.util.function.Function<LocalDate, BigDecimal> getOnlineCost = (d) -> {
+                DailyBusinessReport r = reportMap.get(d);
+                return (r != null && r.getOnlineAcquisitionCost() != null) ? r.getOnlineAcquisitionCost() : BigDecimal.ZERO;
+            };
+            java.util.function.Function<LocalDate, BigDecimal> getOfflineCost = (d) -> {
+                DailyBusinessReport r = reportMap.get(d);
+                return (r != null && r.getOfflineAcquisitionCost() != null) ? r.getOfflineAcquisitionCost() : BigDecimal.ZERO;
+            };
+            java.util.function.Function<LocalDate, BigDecimal> getTotalCost = (d) -> {
+                DailyBusinessReport r = reportMap.get(d);
+                return (r != null && r.getTotalAcquisitionCost() != null) ? r.getTotalAcquisitionCost() : BigDecimal.ZERO;
+            };
+
+            switch (mode) {
+                case "ONLINE_ONLY":
+                    seriesList.add(buildSeries("線上收購支出", dates,
+                            dates.stream().map(d -> getOnlineCost.apply(LocalDate.parse(d))).collect(Collectors.toList())));
+                    break;
+                case "OFFLINE_ONLY":
+                    seriesList.add(buildSeries("線下收購支出", dates,
+                            dates.stream().map(d -> getOfflineCost.apply(LocalDate.parse(d))).collect(Collectors.toList())));
+                    break;
+                case "TOTAL_ONLY":
+                    seriesList.add(buildSeries("全平臺總收購支出", dates,
+                            dates.stream().map(d -> getTotalCost.apply(LocalDate.parse(d))).collect(Collectors.toList())));
+                    break;
+                case "ONLINE_VS_OFFLINE":
+                    seriesList.add(buildSeries("線上收購支出", dates,
+                            dates.stream().map(d -> getOnlineCost.apply(LocalDate.parse(d))).collect(Collectors.toList())));
+                    seriesList.add(buildSeries("線下收購支出", dates,
+                            dates.stream().map(d -> getOfflineCost.apply(LocalDate.parse(d))).collect(Collectors.toList())));
+                    break;
+                default:
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "未知的對比模式"));
+            }
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("dates", dates);
+            response.put("series", seriesList);
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
+        }
+    }
+
+    // 重載 buildSeries 以支持標記整數型數據（用於右Y軸或不同樣式）
+    private Map<String, Object> buildSeries(String name, List<String> dates, List<BigDecimal> data) {
+        return buildSeries(name, dates, data, false);
+    }
+
+    private Map<String, Object> buildSeries(String name, List<String> dates, List<BigDecimal> data, boolean isIntegerType) {
+        Map<String, Object> s = new HashMap<>();
+        s.put("name", name);
+        s.put("data", data);
+        s.put("isIntegerType", isIntegerType); // 標記此系列為計數型數據
+        return s;
+    }
+
+    /**
+     * API: 獲取每日新增註冊用戶趨勢數據
+     * 路徑：/admin/api/dashboard/new-users-trend
+     */
+    @GetMapping("/api/dashboard/new-users-trend")
+    @ResponseBody
+    public ResponseEntity<?> getNewUsersTrend(
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @RequestParam LocalDate startDate,
+            @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
+            @RequestParam LocalDate endDate
+    ) {
+        if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "日期範圍無效"));
+        }
+
+        try {
+            // 1. 生成連續日期序列 (X軸)
+            List<String> dates = new ArrayList<>();
+            LocalDate curr = startDate;
+            while (!curr.isAfter(endDate)) {
+                dates.add(curr.toString());
+                curr = curr.plusDays(1);
+            }
+
+            // 2. 查詢數據庫獲取每日報表
+            List<DailyBusinessReport> reports = dailyReportRepo.findByReportDateBetween(startDate, endDate);
+            Map<LocalDate, DailyBusinessReport> reportMap = reports.stream()
+                    .collect(Collectors.toMap(DailyBusinessReport::getReportDate, r -> r));
+
+            // 3. 提取每日新增用戶數
+            List<Integer> newUsersData = dates.stream().map(d -> {
+                DailyBusinessReport r = reportMap.get(LocalDate.parse(d));
+                return (r != null && r.getNewUsers() != null) ? r.getNewUsers() : 0;
+            }).collect(Collectors.toList());
+
+            // 4. 構建響應
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("dates", dates);
+            response.put("newUsersData", newUsersData);
+
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
+        }
     }
 }

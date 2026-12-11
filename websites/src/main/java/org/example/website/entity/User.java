@@ -11,7 +11,8 @@ import java.time.LocalDateTime;
 @Table(name = "users", indexes = {
         @Index(name = "uk_user_email", columnList = "email", unique = true),
         @Index(name = "uk_user_username", columnList = "username", unique = true),
-        @Index(name = "uk_user_uid", columnList = "uid", unique = true)
+        @Index(name = "uk_user_uid", columnList = "uid", unique = true),
+        @Index(name = "idx_user_deactivated", columnList = "is_deactivated")
 })
 @Data
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
@@ -53,6 +54,26 @@ public class User {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+
+    /**
+     * 賬戶是否已註銷/停用
+     * true: 已註銷，邏輯上不可見，數據已脫敏
+     * false: 正常活躍狀態
+     */
+    @Column(name = "is_deactivated", nullable = false)
+    private boolean isDeactivated = false;
+
+    /**
+     * 註銷時間戳
+     */
+    @Column(name = "deactivated_at")
+    private LocalDateTime deactivatedAt;
+
+    /**
+     * 註銷原因 (可選，用於運營分析)
+     */
+    @Column(name = "deactivation_reason", length = 500)
+    private String deactivationReason;
 
     public enum Role {
         ADMIN, CUSTOMER, SALES, COURIER, APPRAISER, ONLINE_STAFF, STORE_MANAGER

@@ -45,4 +45,8 @@ public interface StoreDailyReportRepository extends JpaRepository<StoreDailyRepo
      * 根據門店 ID 列表和日期範圍查詢每日報表
      */
     List<StoreDailyReport> findByStore_StoreIdInAndReportDateBetween(List<Long> storeIds, LocalDate startDate, LocalDate endDate);
+
+    // 根據日期範圍查詢門店日報表（用於收購支出趨勢圖）
+    List<StoreDailyReport>findByReportDateBetween(LocalDate startDate, LocalDate endDate);
+
 }
