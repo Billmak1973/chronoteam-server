@@ -292,15 +292,49 @@ public class AfterSalesRequestService {
             dailyBusinessReportRepository.save(dailyReport);
 
             // ==========================================
-            // 3. 更新門店季度銷售報表 (QuarterlySalesReport)
+            // 3. 【核心修復】更新門店季度銷售報表 (QuarterlySalesReport) - 嚴格遵循「先退後買」原則
             // ==========================================
-            if (newOrder != null) {
-                for (OrderItem item : newOrder.getItems()) {
-                    Product product = item.getProduct();
-                    BigDecimal itemTotalAmount = product.getPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+
+            // A. 處理「舊商品退貨」部分 (必須先執行，確保退款數據被正確記錄)
+            if (request.getItems() != null && !request.getItems().isEmpty()) {
+                for (AfterSalesRequestItem oldItem : request.getItems()) {
+                    Product oldProduct = oldItem.getProduct();
+                    // 計算舊商品的實際退款總額
+                    BigDecimal oldItemRefundAmount = oldItem.getFinalSettleAmount() != null
+                            ? oldItem.getFinalSettleAmount()
+                            : oldProduct.getPrice().multiply(BigDecimal.valueOf(oldItem.getReturnQuantity()));
+
+                    // 調用 recordReturn，它內部會自動處理「找不到記錄則新建」的邊界情況
+                    quarterlySalesReportService.recordReturn(
+                            oldProduct.getProductId(),
+                            oldProduct.getDescription(),
+                            oldProduct.getBrand(),
+                            oldProduct.getCategory(),
+                            oldProduct.getPrice(),           // 使用原單價作為匹配維度之一
+                            oldItem.getReturnQuantity(),     // 退貨數量
+                            oldItemRefundAmount,             // 退貨總金額
+                            "OFFLINE",                       // 換貨發生在線下門店
+                            storeId                          // 門店ID
+                    );
+                }
+            }
+
+            // B. 處理「新商品購買」部分 (保持原有邏輯)
+            if (newOrder != null && newOrder.getItems() != null) {
+                for (OrderItem newItem : newOrder.getItems()) {
+                    Product newProduct = newItem.getProduct();
+                    BigDecimal newItemTotalAmount = newProduct.getPrice().multiply(BigDecimal.valueOf(newItem.getQuantity()));
+
                     quarterlySalesReportService.recordSale(
-                            product.getProductId(), product.getDescription(), product.getCategory(), product.getBrand(),
-                            product.getPrice(), item.getQuantity(), itemTotalAmount, "OFFLINE", storeId
+                            newProduct.getProductId(),
+                            newProduct.getDescription(),
+                            newProduct.getBrand(),
+                            newProduct.getCategory(),
+                            newProduct.getPrice(),
+                            newItem.getQuantity(),
+                            newItemTotalAmount,
+                            "OFFLINE",
+                            storeId
                     );
                 }
             }

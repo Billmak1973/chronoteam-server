@@ -27,18 +27,20 @@ public class AdminDashboardController {
     private final OrderRepository orderRepo;
     private final OfflineStoreRepository offlineStoreRepository;
     private final StoreDailyReportRepository storeDailyReportRepository;
+    private final QuarterlySalesReportRepository quarterlySalesReportRepository;
 
     public AdminDashboardController(SellApplicationRepository sellApplicationRepository,
                                     DailyBusinessReportRepository dailyReportRepo,
                                     StoreDailyReportRepository storeReportRepo,
                                     OrderRepository orderRepo,
-                                    OfflineStoreRepository offlineStoreRepository, StoreDailyReportRepository storeDailyReportRepository) {
+                                    OfflineStoreRepository offlineStoreRepository, StoreDailyReportRepository storeDailyReportRepository, QuarterlySalesReportRepository quarterlySalesReportRepository) {
         this.sellApplicationRepository = sellApplicationRepository;
         this.dailyReportRepo = dailyReportRepo;
         this.storeReportRepo = storeReportRepo;
         this.orderRepo = orderRepo;
         this.offlineStoreRepository = offlineStoreRepository;
         this.storeDailyReportRepository = storeDailyReportRepository;
+        this.quarterlySalesReportRepository = quarterlySalesReportRepository;
     }
 
     @GetMapping("/dashboard")
@@ -1073,9 +1075,9 @@ public class AdminDashboardController {
             @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM-dd")
             @RequestParam LocalDate endDate,
             @RequestParam String mode,
-            // 🌟 核心修改：改為接收 List，兼容舊的單店查詢與新的多店對比
+            //  核心修改：改為接收 List，兼容舊的單店查詢與新的多店對比
             @RequestParam(required = false) List<Long> storeIds,
-            // 🌟 新增：指標參數，僅在 STORES_METRIC_COMPARE 模式下使用
+            //  指標參數，僅在 STORES_METRIC_COMPARE 模式下使用
             @RequestParam(required = false) String metric
     ) {
         if (startDate == null || endDate == null || startDate.isAfter(endDate)) {
@@ -1404,5 +1406,65 @@ public class AdminDashboardController {
             e.printStackTrace();
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "查詢失敗: " + e.getMessage()));
         }
+    }
+
+
+    /**
+     * 【真實API】獲取銷售分析可用的統計年份列表
+     * 從 QuarterlySalesReport 表中提取不重複的年份，按降序排列
+     */
+    @GetMapping("/api/dashboard/sales-analysis/available-years")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableAnalysisYears() {
+        try {
+            // 使用原生 SQL 或 JPQL 去重提取年份
+            List<Integer> years = quarterlySalesReportRepository.findDistinctYears();
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("data", years); // 例如: [2026, 2025, 2024]
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    /**
+     * 【真實API】獲取銷售分析可用的品牌列表
+     * 從 QuarterlySalesReport 表中提取不重複的品牌名稱，按字母排序
+     */
+    @GetMapping("/api/dashboard/sales-analysis/available-brands")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableAnalysisBrands() {
+        try {
+            // 使用原生 SQL 或 JPQL 去重提取品牌，並過濾掉 null 或空字符串
+            List<String> brands = quarterlySalesReportRepository.findDistinctBrands();
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("data", brands);
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/api/dashboard/sales-analysis/products-by-category")
+    @ResponseBody
+    public ResponseEntity<?> getProductsByCategory(@RequestParam String category) {
+        // 查詢 QuarterlySalesReport 表中 category 匹配且不重複的 productName
+        List<String> productNames = quarterlySalesReportRepository
+                .findDistinctProductNamesByCategory(category);
+
+        // 或者如果你需要返回完整對象：
+        // List<QuarterlySalesReport> reports = ...
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("data", productNames.stream()
+                .map(name -> Map.of("productName", name))
+                .collect(Collectors.toList()));
+
+        return ResponseEntity.ok(response);
     }
 }

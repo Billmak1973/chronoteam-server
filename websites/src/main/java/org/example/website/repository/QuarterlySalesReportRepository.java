@@ -2,8 +2,11 @@ package org.example.website.repository;
 
 import org.example.website.entity.QuarterlySalesReport;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -45,4 +48,20 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             String salesChannel,
             Long storeId
     );
+
+    /**
+     * 提取所有不重複的統計年份，按降序排列
+     */
+    @Query("SELECT DISTINCT q.year FROM QuarterlySalesReport q ORDER BY q.year DESC")
+    List<Integer> findDistinctYears();
+
+    /**
+     * 提取所有不重複且非空的品牌名稱，按字母升序排列
+     */
+    @Query("SELECT DISTINCT q.brand FROM QuarterlySalesReport q WHERE q.brand IS NOT NULL AND q.brand <> '' ORDER BY q.brand ASC")
+    List<String> findDistinctBrands();
+
+
+    @Query("SELECT DISTINCT q.productName FROM QuarterlySalesReport q WHERE q.category = :category")
+    List<String> findDistinctProductNamesByCategory(@Param("category") String category);
 }
