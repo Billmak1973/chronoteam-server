@@ -1,5 +1,6 @@
 package org.example.website.controller;
 
+import org.example.website.dto.Result;
 import org.example.website.entity.*;
 import org.example.website.repository.*;
 import org.springframework.http.ResponseEntity;
@@ -116,7 +117,7 @@ public class AdminDashboardController {
 
             newAppsByStore.add(map);
         }
-        newAppsByStore.sort((a, b) -> Long.compare((long)b.get("count"), (long)a.get("count")));
+        newAppsByStore.sort((a, b) -> Long.compare((long) b.get("count"), (long) a.get("count")));
 
         // ================= 6. 待鑑定申請數 =================
         long pendingAppraisals = sellApplicationRepository.countByStatus(SellApplication.ApplicationStatus.PENDING);
@@ -139,7 +140,7 @@ public class AdminDashboardController {
 
             pendingAppsByStore.add(map);
         }
-        pendingAppsByStore.sort((a, b) -> Long.compare((long)b.get("count"), (long)a.get("count")));
+        pendingAppsByStore.sort((a, b) -> Long.compare((long) b.get("count"), (long) a.get("count")));
 
 
         // ================= 7. 今日訂單渠道明細 (件數來源 = 每日業務報表) =================
@@ -168,7 +169,7 @@ public class AdminDashboardController {
         if (storeReports != null) {
             for (StoreDailyReport report : storeReports) {
                 int itemsSold = (report.getStoreItemsSold() != null) ? report.getStoreItemsSold() : 0;
-                int orders    = (report.getStoreOrders()    != null) ? report.getStoreOrders()    : 0;
+                int orders = (report.getStoreOrders() != null) ? report.getStoreOrders() : 0;
                 if (itemsSold <= 0 && orders <= 0) continue;   // 掛零門店跳過
 
                 Map<String, Object> map = new HashMap<>();
@@ -372,7 +373,7 @@ public class AdminDashboardController {
         model.addAttribute("totalRefundCountForModal", totalRefundCountForModal);
         model.addAttribute("totalRefundAmountForModal", totalRefundAmountForModal);
         model.addAttribute("totalRefundCountForModal", totalRefundCountForModal);
-        model.addAttribute("totalPureRefundForModal",totalPureRefundForModal);
+        model.addAttribute("totalPureRefundForModal", totalPureRefundForModal);
         model.addAttribute("totalExchangeDeductionForModal", totalExchangeDeductionForModal);
 
         // 10.2 財務明細 Modal 數據
@@ -503,11 +504,13 @@ public class AdminDashboardController {
         for (Object[] row : rows) map.put((LocalDate) row[0], row);
         return map;
     }
+
     private Map<LocalDate, BigDecimal> colMap(Map<LocalDate, Object[]> rows, int col) {
         Map<LocalDate, BigDecimal> map = new HashMap<>();
         rows.forEach((d, row) -> map.put(d, row[col] != null ? (BigDecimal) row[col] : BigDecimal.ZERO));
         return map;
     }
+
     private Map<String, Object> buildSeries(String name, List<LocalDate> dates, Map<LocalDate, BigDecimal> valMap) {
         List<BigDecimal> data = new ArrayList<>();
         for (LocalDate d : dates) data.add(valMap.getOrDefault(d, BigDecimal.ZERO));
@@ -516,9 +519,11 @@ public class AdminDashboardController {
         s.put("data", data);
         return s;
     }
+
     private String storeName(Long id) {
         return offlineStoreRepository.findById(id).map(OfflineStore::getName).orElse("指定門店");
     }
+
     private ResponseEntity<?> badStore() {
         return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請選擇有效的門店"));
     }
@@ -1065,7 +1070,7 @@ public class AdminDashboardController {
     /**
      * API: 獲取總收購支出趨勢圖表數據
      * 支持模式：ONLINE_ONLY, OFFLINE_ONLY, TOTAL_ONLY, ONLINE_VS_OFFLINE,
-     *           STORE_C2B_B2B_DETAIL (支持單店/多店聚合), STORES_METRIC_COMPARE (多店單指標對比)
+     * STORE_C2B_B2B_DETAIL (支持單店/多店聚合), STORES_METRIC_COMPARE (多店單指標對比)
      */
     @GetMapping("/api/dashboard/acquisition-cost-trend")
     @ResponseBody
@@ -1456,9 +1461,6 @@ public class AdminDashboardController {
         List<String> productNames = quarterlySalesReportRepository
                 .findDistinctProductNamesByCategory(category);
 
-        // 或者如果你需要返回完整對象：
-        // List<QuarterlySalesReport> reports = ...
-
         Map<String, Object> response = new HashMap<>();
         response.put("success", true);
         response.put("data", productNames.stream()
@@ -1466,5 +1468,29 @@ public class AdminDashboardController {
                 .collect(Collectors.toList()));
 
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * API: 獲取銷售分析面板中的產品名稱列表 (用於預覽區)
+     * 從 QuarterlySalesReport 表中提取不重複的 productName
+     */
+    @GetMapping("/api/dashboard/sales-analysis/product-names")
+    @ResponseBody
+    public ResponseEntity<?> getProductNames() {
+        try {
+            // 調用 Repository 方法獲取去重後的 productName
+            List<String> names = quarterlySalesReportRepository.findDistinctProductNames();
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("data", names);
+
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(
+                    Map.of("success", false, "message", "獲取產品名稱失敗: " + e.getMessage())
+            );
+        }
     }
 }

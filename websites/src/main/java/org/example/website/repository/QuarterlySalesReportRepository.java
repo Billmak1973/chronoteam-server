@@ -64,4 +64,7 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
 
     @Query("SELECT DISTINCT q.productName FROM QuarterlySalesReport q WHERE q.category = :category")
     List<String> findDistinctProductNamesByCategory(@Param("category") String category);
+
+    @Query("SELECT DISTINCT q.productName FROM QuarterlySalesReport q WHERE q.productName IS NOT NULL ORDER BY q.productName ASC")
+    List<String> findDistinctProductNames();
 }
