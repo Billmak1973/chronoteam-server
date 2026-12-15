@@ -1269,25 +1269,18 @@
 
                                     <!-- 分類篩選 -->
                                     <div id="saCategorySection" style="margin-bottom: 0.8rem;">
-                                        <label
-                                                style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">分類(多選)</label>
+                                        <label style="font-size: 0.8rem; color: var(--gray); display: block; margin-bottom: 0.3rem;">分類(多選)</label>
+                                        <!-- 【修改處】：移除內部硬編碼的 option，JS 會動態填充 -->
                                         <select id="saCategorySelect" multiple class="form-control"
                                                 style="height: 80px; padding: 0.5rem; font-size: 0.9rem; border-color: #e9ecef;">
                                             <option value="__ALL__">全部分類</option>
-                                            <option value="dive">潛水錶</option>
-                                            <option value="dress">正裝錶</option>
-                                            <option value="pilot">飛行錶</option>
-                                            <option value="chronograph">計時碼錶</option>
-                                            <option value="vintage">古董錶</option>
-                                            <option value="others">其他</option>
                                         </select>
                                         <div id="saCategoryPreviewArea"
                                              style="margin-top: 0.8rem; padding: 0.8rem; background: rgba(40, 167, 69, 0.05);
-                     border: 2px dashed #28a745; border-radius: 8px; min-height: 42px; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
-                                                <span id="saCategoryPreviewText"
-                                                      style="color: #28a745; font-weight: 600; font-size: 0.9rem;">
-                                                    <i class="fas fa-tags"></i> 當前篩選：全部分類
-                                                </span>
+               border: 2px dashed #28a745; border-radius: 8px; min-height: 42px; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
+        <span id="saCategoryPreviewText" style="color: #28a745; font-weight: 600; font-size: 0.9rem;">
+            <i class="fas fa-tags"></i> 當前篩選：全部分類
+        </span>
                                         </div>
                                     </div>
                                 </div>
@@ -3960,8 +3953,11 @@
     /**
      * 初始化銷售分析面板數據 (包含品牌互斥、分類預覽與年份加載)
      */
+    /**
+     * 初始化銷售分析面板數據 (包含品牌、分類、年份加載)
+     */
     async function initSalesAnalysisData() {
-        // ... (原有的門店 Checkbox 加載邏輯保持不变) ...
+        // ... (原有的門店 Checkbox 加載邏輯保持不變) ...
         const storeListDiv = document.getElementById('saStoreCheckboxList');
         if (storeListDiv && typeof availableStoresForChart !== 'undefined' && availableStoresForChart.length > 0) {
             let html = '';
@@ -4051,65 +4047,90 @@
         }
 
         // ==========================================
-        // 2. 【核心修復】分類多選互斥邏輯與預覽區渲染
+        // 2. 【核心修復】分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
         // ==========================================
         const categorySelect = document.getElementById('saCategorySelect');
         const categoryPreviewText = document.getElementById('saCategoryPreviewText');
 
+        // 定義中文映射表
+        const categoryMap = {
+            'dive': '潛水錶',
+            'dress': '正裝錶',
+            'pilot': '飛行錶',
+            'chronograph': '計時碼錶',
+            'vintage': '古董錶',
+            'others': '其他'
+        };
+
         if (categorySelect && categoryPreviewText) {
+            try {
+                // 從後端獲取去重後的分類列表
+                const res = await fetch('/admin/api/dashboard/sales-analysis/available-categories');
+                const result = await res.json();
 
-            // 輔助函數：更新分類預覽區文字
-            const updateCategoryPreview = () => {
-                const options = Array.from(categorySelect.options);
-                const allOption = options[0]; // 第一個是「全部分類」
+                // 清空現有選項（保留第一個）
+                categorySelect.innerHTML = '<option value="__ALL__">全部分類</option>';
 
-                // 過濾出被選中且不是「全部分類」的選項
-                const selectedSpecificOptions = options.filter(o => o.selected && o.value !== '__ALL__');
-
-                if (allOption.selected) {
-                    // 情況 A：選中了「全部分類」
-                    categoryPreviewText.innerHTML = '<i class="fas fa-check-circle"></i> 當前篩選：全部分類';
-                    categoryPreviewText.style.color = '#28a745';
-                } else if (selectedSpecificOptions.length > 0) {
-                    // 情況 B：選中了具體分類
-                    const names = selectedSpecificOptions.map(o => o.textContent).join('、');
-                    categoryPreviewText.innerHTML = `<i class="fas fa-tags"></i> 已選分類：${names}`;
-                    categoryPreviewText.style.color = '#28a745';
+                if (result.success && result.data && result.data.length > 0) {
+                    result.data.forEach(categoryKey => {
+                        const option = document.createElement('option');
+                        option.value = categoryKey;
+                        // 【關鍵】使用 categoryMap 進行中文顯示，若無映射則顯示原始 key
+                        option.textContent = categoryMap[categoryKey] || categoryKey;
+                        categorySelect.appendChild(option);
+                    });
                 } else {
-                    // 情況 C：都沒選（理論上不會發生，因為互斥邏輯會強制選中全部）
-                    categoryPreviewText.innerHTML = '<i class="fas fa-exclamation-circle"></i> 請至少選擇一個分類';
-                    categoryPreviewText.style.color = '#dc3545';
+                    const opt = document.createElement('option');
+                    opt.value = ""; opt.textContent = "暫無分類數據"; opt.disabled = true;
+                    categorySelect.appendChild(opt);
                 }
-            };
 
-            // 綁定 change 事件實現互斥
-            categorySelect.addEventListener('change', function () {
-                const options = Array.from(this.options);
-                const allOption = options[0];
-                const specificOptions = options.slice(1); // 除了第一個以外的所有選項
+                // 輔助函數：更新分類預覽區文字
+                const updateCategoryPreview = () => {
+                    const options = Array.from(categorySelect.options);
+                    const allOption = options[0];
+                    const selectedSpecificOptions = options.filter(o => o.selected && o.value !== '__ALL__');
 
-                // 檢查是否點擊了「全部分類」
-                if (allOption.selected) {
-                    // 如果選了全部，則取消所有具體分類的選中狀態
-                    specificOptions.forEach(opt => opt.selected = false);
-                } else {
-                    // 如果選了任何一個具體分類，則取消「全部分類」的選中狀態
-                    const hasSpecificSelected = specificOptions.some(opt => opt.selected);
-                    if (hasSpecificSelected) {
-                        allOption.selected = false;
+                    if (allOption.selected) {
+                        categoryPreviewText.innerHTML = '<i class="fas fa-check-circle"></i> 當前篩選：全部分類';
+                        categoryPreviewText.style.color = '#28a745';
+                    } else if (selectedSpecificOptions.length > 0) {
+                        // 【關鍵】預覽區也使用中文映射
+                        const names = selectedSpecificOptions.map(o => categoryMap[o.value] || o.value).join('、');
+                        categoryPreviewText.innerHTML = `<i class="fas fa-tags"></i> 已選分類：${names}`;
+                        categoryPreviewText.style.color = '#28a745';
                     } else {
-                        // 【防呆邏輯】：如果用戶把最後一個具體分類也取消了，自動勾回「全部分類」
-                        // 這樣可以保證永遠有篩選條件存在
-                        allOption.selected = true;
+                        categoryPreviewText.innerHTML = '<i class="fas fa-exclamation-circle"></i> 請至少選擇一個分類';
+                        categoryPreviewText.style.color = '#dc3545';
                     }
-                }
+                };
 
-                // 觸發預覽更新
+                // 綁定 change 事件實現互斥
+                categorySelect.addEventListener('change', function () {
+                    const options = Array.from(this.options);
+                    const allOption = options[0];
+                    const specificOptions = options.slice(1);
+
+                    if (allOption.selected) {
+                        specificOptions.forEach(opt => opt.selected = false);
+                    } else {
+                        const hasSpecificSelected = specificOptions.some(opt => opt.selected);
+                        if (hasSpecificSelected) {
+                            allOption.selected = false;
+                        } else {
+                            allOption.selected = true;
+                        }
+                    }
+                    updateCategoryPreview();
+                });
+
+                // 初始化預覽狀態
                 updateCategoryPreview();
-            });
 
-            // 初始化時執行一次，確保頁面加載狀態正確
-            updateCategoryPreview();
+            } catch (error) {
+                console.error('❌ 加載銷售分析分類列表異常:', error);
+                categorySelect.innerHTML = '<option value="" disabled>加載失敗，請刷新重試</option>';
+            }
         }
 
         // ==========================================

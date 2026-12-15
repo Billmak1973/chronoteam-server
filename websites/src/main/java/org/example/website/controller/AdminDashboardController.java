@@ -3,6 +3,7 @@ package org.example.website.controller;
 import org.example.website.dto.Result;
 import org.example.website.entity.*;
 import org.example.website.repository.*;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -1491,6 +1492,28 @@ public class AdminDashboardController {
             return ResponseEntity.internalServerError().body(
                     Map.of("success", false, "message", "獲取產品名稱失敗: " + e.getMessage())
             );
+        }
+    }
+
+    /**
+     * 【新增API】獲取銷售分析可用的分類列表
+     * 從 QuarterlySalesReport 表中提取不重複的分類 key，按字母排序
+     */
+    @GetMapping("/api/dashboard/sales-analysis/available-categories")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableAnalysisCategories() {
+        try {
+            // 假設你的 Repository 中有 findDistinctCategories() 方法
+            // 如果沒有，需要先在 QuarterlySalesReportRepository 中添加：
+
+            List<String> categories = quarterlySalesReportRepository.findDistinctCategories();
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("data", categories);
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
         }
     }
 }
