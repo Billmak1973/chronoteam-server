@@ -70,4 +70,10 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
 
      @Query("SELECT DISTINCT q.category FROM QuarterlySalesReport q WHERE q.category IS NOT NULL ORDER BY q.category ASC")
      List<String> findDistinctCategories();
+
+    @Query("SELECT DISTINCT r.salesChannel, r.storeId FROM QuarterlySalesReport r WHERE r.year IN :years")
+    List<Object[]> findDistinctChannelsAndStoreIdsByYears(@Param("years") List<Integer> years);
+
+    @Query("SELECT DISTINCT q.year, q.quarter FROM QuarterlySalesReport q WHERE q.year IN :years ORDER BY q.year ASC, q.quarter ASC")
+    List<Object[]> findDistinctYearQuartersByYears(@Param("years") List<Integer> years);
 }

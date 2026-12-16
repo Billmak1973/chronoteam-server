@@ -2915,8 +2915,8 @@
                     xAxisIndex: 0,
                     startValue: startValue,
                     endValue: endValue,
-                    zoomOnMouseWheel: false,  // ★ 關閉滾輪縮放（防止誤改柱寬）
-                    moveOnMouseWheel: true,   // ★ 開啟滾輪橫向平移
+                    zoomOnMouseWheel: false,  //  關閉滾輪縮放（防止誤改柱寬）
+                    moveOnMouseWheel: true,   //  開啟滾輪橫向平移
                     moveOnMouseMove: true     // 按住拖動也可平移
                 }
             ] : [],
@@ -2970,7 +2970,7 @@
 
         const mode = document.getElementById('refundCompareMode').value;
 
-        // ✅ 構建 URL
+        //  構建 URL
         let url = `/admin/api/dashboard/refund-trend?startDate=${startDate}&endDate=${endDate}&mode=${mode}`;
 
         if (mode === 'STORE_ONLY') {
@@ -3807,14 +3807,12 @@
      * 切換門店輸入框顯示
      */
     function toggleSaStoreInputs() {
-        const mode = document.querySelector('input[name="saStoreMode"]:checked').value;
+        const mode = document.querySelector('input[name="saStoreMode"]:checked')?.value;
         const storeMultiSelect = document.getElementById('saStoreMultiSelect');
-        if (mode === 'specific') {
+
+        // 只有當模式為 specific 且該 Radio 本身未被年份邏輯禁用時，才顯示下拉框
+        if (mode === 'specific' && !document.querySelector('input[name="saStoreMode"][value="specific"]').disabled) {
             storeMultiSelect.style.display = 'block';
-            // 如果還沒加載過門店，觸發加載
-            if (document.getElementById('saStoreCheckboxList').children.length <= 1) {
-                initSalesAnalysisData();
-            }
         } else {
             storeMultiSelect.style.display = 'none';
         }
@@ -3952,9 +3950,6 @@
 
     /**
      * 初始化銷售分析面板數據 (包含品牌互斥、分類預覽與年份加載)
-     */
-    /**
-     * 初始化銷售分析面板數據 (包含品牌、分類、年份加載)
      */
     async function initSalesAnalysisData() {
         // ... (原有的門店 Checkbox 加載邏輯保持不變) ...
@@ -4137,6 +4132,184 @@
         // 3. 加載真實年份參數 (保持原有邏輯)
         // ==========================================
         await loadAvailableYears();
+
+        // 綁定年份變化監聽器
+        const yearCheckboxes = document.querySelectorAll('.sa-year-cb');
+        yearCheckboxes.forEach(cb => {
+            cb.addEventListener('change', () => {
+                updateStoreAvailabilityBasedOnYears();
+                updateQuarterAvailabilityBasedOnYears();
+            });
+        });
+
+        // 【新增】初始化時立即檢查一次可用性
+        updateStoreAvailabilityBasedOnYears();
+
+        // 【新增】初始化時立即檢查一次季度可用性
+        updateQuarterAvailabilityBasedOnYears();
+    }
+
+    /**
+     * 【核心功能】根據選中的年份，動態啟用/禁用門店和渠道選項
+     */
+    async function updateStoreAvailabilityBasedOnYears() {
+        // 1. 獲取所有被選中的年份
+        const selectedYearCbs = document.querySelectorAll('.sa-year-cb:checked');
+        const selectedYears = Array.from(selectedYearCbs).map(cb => parseInt(cb.value));
+
+        const onlineRadio = document.querySelector('input[name="saStoreMode"][value="online"]');
+        const offlineRadio = document.querySelector('input[name="saStoreMode"][value="offline"]');
+        const allRadio = document.querySelector('input[name="saStoreMode"][value="all"]');       // 【新增】獲取全平台 Radio
+        const specificRadio = document.querySelector('input[name="saStoreMode"][value="specific"]'); // 【新增】獲取特定門店 Radio
+        const storeCheckboxes = document.querySelectorAll('#saStoreCheckboxList .sa-store-cb');
+
+        // 如果沒有選中年份，全部禁用
+        if (selectedYears.length === 0) {
+            [allRadio, onlineRadio, offlineRadio, specificRadio].forEach(r => { if(r) r.disabled = true; });
+            storeCheckboxes.forEach(cb => cb.disabled = true);
+            return;
+        }
+
+        try {
+            // 2. 調用後端 API 獲取該年份下的有效數據
+            const params = new URLSearchParams();
+            selectedYears.forEach(y => params.append('years', y));
+
+            const res = await fetch(`/admin/api/dashboard/sales-analysis/available-channels-stores?${params.toString()}`);
+            const result = await res.json();
+
+            if (result.success) {
+                const validChannels = result.channels || [];
+                const validStoreIds = result.storeIds || [];
+
+                const hasOnline = validChannels.includes('ONLINE');
+                const hasOffline = validChannels.includes('OFFLINE');
+
+                // 【核心修改 A】判斷是否有任何數據可用於「特定門店」篩選
+                // 只要有線上數據(ONLINE) 或 任何線下門店ID，特定門店選項就應該啟用
+                const hasAnySpecificOption = hasOnline || validStoreIds.length > 0;
+
+                // 3. 更新 Radio 按鈕狀態
+                // 全平台 (All): 永遠啟用，因為它是聚合視圖，即使某年無數據也應顯示為 0
+                if (allRadio) allRadio.disabled = false;
+
+                // 特定門店 (Specific): 只要有任一渠道或門店數據即啟用
+                if (specificRadio) specificRadio.disabled = !hasAnySpecificOption;
+
+                // ❌ 僅線上 / 僅線下: 嚴格依賴後端返回的渠道數據
+                if (onlineRadio) onlineRadio.disabled = !hasOnline;
+                if (offlineRadio) offlineRadio.disabled = !hasOffline;
+
+                // 4. 更新門店 Checkbox 狀態 (保持原有邏輯不變)
+                storeCheckboxes.forEach(cb => {
+                    const val = cb.value;
+                    let isEnabled = false;
+
+                    if (val === 'ONLINE') {
+                        isEnabled = hasOnline;
+                    } else {
+                        isEnabled = validStoreIds.includes(parseInt(val));
+                    }
+
+                    cb.disabled = !isEnabled;
+
+                    // 視覺優化
+                    const label = cb.closest('label');
+                    if (label) {
+                        label.style.opacity = isEnabled ? '1' : '0.4';
+                        label.style.cursor = isEnabled ? 'pointer' : 'not-allowed';
+                    }
+                });
+
+                // 5. 智能修正當前選中的 Radio
+                const currentChecked = document.querySelector('input[name="saStoreMode"]:checked');
+                if (currentChecked && currentChecked.disabled) {
+                    // 【核心修改 B】優先級調整：先切回全平台，再嘗試特定門店，最後才是單一渠道
+                    if (!allRadio.disabled) {
+                        allRadio.checked = true;
+                    } else if (!specificRadio.disabled) {
+                        specificRadio.checked = true;
+                    } else if (!onlineRadio.disabled) {
+                        onlineRadio.checked = true;
+                    } else if (!offlineRadio.disabled) {
+                        offlineRadio.checked = true;
+                    }
+
+                    // 觸發 change 事件以刷新下方的 Checkbox 顯示區域
+                    const activeRadio = document.querySelector('input[name="saStoreMode"]:checked');
+                    if(activeRadio) activeRadio.dispatchEvent(new Event('change'));
+                }
+            }
+        } catch (error) {
+            console.error('獲取可用渠道/門店失敗:', error);
+        }
+    }
+
+    /**
+     * 【核心功能】根據選中的年份，動態啟用/禁用 Q1-Q4 季度選項
+     */
+    async function updateQuarterAvailabilityBasedOnYears() {
+        // 1. 獲取所有被選中的年份
+        const selectedYearCbs = document.querySelectorAll('.sa-year-cb:checked');
+        const selectedYears = Array.from(selectedYearCbs).map(cb => parseInt(cb.value));
+
+        const quarterCheckboxes = document.querySelectorAll('.sa-quarter-cb');
+
+        // 如果沒有選中年份，禁用所有季度
+        if (selectedYears.length === 0) {
+            quarterCheckboxes.forEach(cb => {
+                cb.disabled = true;
+                const label = cb.closest('label');
+                if (label) {
+                    label.style.opacity = '0.4';
+                    label.style.cursor = 'not-allowed';
+                }
+            });
+            return;
+        }
+
+        try {
+            // 2. 調用後端 API 獲取該年份下的有效季度
+            const params = new URLSearchParams();
+            selectedYears.forEach(y => params.append('years', y));
+
+            const res = await fetch(`/admin/api/dashboard/sales-analysis/available-quarters?${params.toString()}`);
+            const result = await res.json();
+
+            if (result.success) {
+                const yearQuarterMap = result.data || {}; // {"2025": [4], "2026": [1,2,3,4]}
+
+                // 計算當前選中年份下，哪些季度是「總體可用」的
+                // 邏輯：只要選中的任一年份有該季度數據，該季度就應該可用
+                const availableQuarters = new Set();
+                selectedYears.forEach(year => {
+                    const quarters = yearQuarterMap[year] || [];
+                    quarters.forEach(q => availableQuarters.add(q));
+                });
+
+                // 3. 更新 Q1-Q4 Checkbox 狀態
+                quarterCheckboxes.forEach(cb => {
+                    const qVal = parseInt(cb.value);
+                    const isEnabled = availableQuarters.has(qVal);
+
+                    cb.disabled = !isEnabled;
+
+                    // 視覺優化：禁用的選項變灰
+                    const label = cb.closest('label');
+                    if (label) {
+                        label.style.opacity = isEnabled ? '1' : '0.4';
+                        label.style.cursor = isEnabled ? 'pointer' : 'not-allowed';
+                    }
+
+                    // 4. 智能糾錯：如果當前勾選的季度不可用，自動取消勾選
+                    if (!isEnabled && cb.checked) {
+                        cb.checked = false;
+                    }
+                });
+            }
+        } catch (error) {
+            console.error('獲取可用季度失敗:', error);
+        }
     }
 
     // ==========================================

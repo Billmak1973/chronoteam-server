@@ -1516,4 +1516,78 @@ public class AdminDashboardController {
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
         }
     }
+
+    /**
+     * 獲取指定年份下實際有銷售數據的渠道與門店ID列表
+     */
+    @GetMapping("/api/dashboard/sales-analysis/available-channels-stores")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableChannelsAndStores(
+            @RequestParam(required = false) List<Integer> years) {
+
+        if (years == null || years.isEmpty()) {
+            return ResponseEntity.ok(Map.of("success", true, "channels", new ArrayList<>(), "storeIds", new ArrayList<>()));
+        }
+
+        try {
+            // 使用原生 SQL 或 JPQL 查詢去重後的 channel 和 store_id
+            // 注意：線上訂單的 store_id 通常為 NULL，查詢時需處理
+            List<Object[]> results = quarterlySalesReportRepository.findDistinctChannelsAndStoreIdsByYears(years);
+
+            Set<String> channels = new HashSet<>();
+            Set<Long> storeIds = new HashSet<>();
+
+            for (Object[] row : results) {
+                String channel = (String) row[0];
+                Long sId = (Long) row[1];
+
+                if (channel != null) channels.add(channel);
+                if (sId != null) storeIds.add(sId);
+            }
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("channels", channels);      // ["ONLINE", "OFFLINE"]
+            response.put("storeIds", storeIds);       // [1, 2, 5]
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    /**
+     * 【新增】獲取指定年份下實際有銷售數據的季度列表
+     */
+    @GetMapping("/api/dashboard/sales-analysis/available-quarters")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableQuartersByYears(
+            @RequestParam(required = false) List<Integer> years) {
+
+        if (years == null || years.isEmpty()) {
+            return ResponseEntity.ok(Map.of("success", true, "data", Map.of()));
+        }
+
+        try {
+            // 查詢去重後的 (year, quarter) 組合
+            List<Object[]> results = quarterlySalesReportRepository.findDistinctYearQuartersByYears(years);
+
+            // 構建 Map: year -> Set<quarter>
+            Map<Integer, Set<Integer>> yearQuarterMap = new HashMap<>();
+            for (Object[] row : results) {
+                Integer y = (Integer) row[0];
+                Integer q = (Integer) row[1];
+                yearQuarterMap.computeIfAbsent(y, k -> new HashSet<>()).add(q);
+            }
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("data", yearQuarterMap);
+            // 示例返回: {"2025": [4], "2026": [1, 2, 3, 4]}
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
 }
