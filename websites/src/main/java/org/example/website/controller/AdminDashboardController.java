@@ -1518,21 +1518,29 @@ public class AdminDashboardController {
     }
 
     /**
-     * 獲取指定年份下實際有銷售數據的渠道與門店ID列表
+     * 獲取指定年份（及可選季度）下實際有銷售數據的渠道與門店ID列表
      */
     @GetMapping("/api/dashboard/sales-analysis/available-channels-stores")
     @ResponseBody
     public ResponseEntity<?> getAvailableChannelsAndStores(
-            @RequestParam(required = false) List<Integer> years) {
+            @RequestParam(required = false) List<Integer> years,
+            @RequestParam(required = false) List<Integer> quarters) { // 【新增】接收季度參數
 
         if (years == null || years.isEmpty()) {
             return ResponseEntity.ok(Map.of("success", true, "channels", new ArrayList<>(), "storeIds", new ArrayList<>()));
         }
 
         try {
-            // 使用原生 SQL 或 JPQL 查詢去重後的 channel 和 store_id
-            // 注意：線上訂單的 store_id 通常為 NULL，查詢時需處理
-            List<Object[]> results = quarterlySalesReportRepository.findDistinctChannelsAndStoreIdsByYears(years);
+            List<Object[]> results;
+
+            // 【核心邏輯】：根據是否傳遞了 quarters 決定調用哪個 Repository 方法
+            if (quarters != null && !quarters.isEmpty()) {
+                // 情況 A：按季度細分 -> 查詢特定年份+特定季度的數據
+                results = quarterlySalesReportRepository.findDistinctChannelsAndStoreIdsByYearsAndQuarters(years, quarters);
+            } else {
+                // 情況 B：按年匯總 -> 查詢特定年份的所有數據
+                results = quarterlySalesReportRepository.findDistinctChannelsAndStoreIdsByYears(years);
+            }
 
             Set<String> channels = new HashSet<>();
             Set<Long> storeIds = new HashSet<>();
@@ -1547,15 +1555,15 @@ public class AdminDashboardController {
 
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);
-            response.put("channels", channels);      // ["ONLINE", "OFFLINE"]
-            response.put("storeIds", storeIds);       // [1, 2, 5]
+            response.put("channels", channels);
+            response.put("storeIds", storeIds);
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
+            e.printStackTrace(); // 建議加上日誌
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
         }
     }
-
     /**
      * 【新增】獲取指定年份下實際有銷售數據的季度列表
      */
@@ -1587,6 +1595,95 @@ public class AdminDashboardController {
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+
+
+    @GetMapping("/api/dashboard/sales-analysis/available-brands-categories")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableBrandsAndCategories(
+            @RequestParam(required = false) List<Integer> years,
+            @RequestParam(required = false) List<Integer> quarters,
+            @RequestParam(required = false) String storeMode,
+            @RequestParam(required = false) List<Long> storeIds,
+            @RequestParam(required = false, defaultValue = "false") boolean hasOnline) { // 【新增】接收 hasOnline 參數
+
+        if (years == null || years.isEmpty()) {
+            return ResponseEntity.ok(Map.of("success", true, "brands", new ArrayList<>(), "categories", new ArrayList<>()));
+        }
+
+        try {
+            // 【修復】調用 Repository 方法，傳遞所有必要參數
+            List<Object[]> results = quarterlySalesReportRepository.findDistinctBrandsAndCategoriesByFilters(
+                    years,
+                    quarters,
+                    storeMode,
+                    storeIds,
+                    hasOnline // 【新增】傳遞 hasOnline 標記
+            );
+
+            Set<String> brands = new TreeSet<>();
+            Set<String> categories = new TreeSet<>();
+
+            for (Object[] row : results) {
+                String brand = (String) row[0];
+                String category = (String) row[1];
+                if (brand != null && !brand.trim().isEmpty()) brands.add(brand);
+                if (category != null && !category.trim().isEmpty()) categories.add(category);
+            }
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("brands", brands);
+            response.put("categories", categories);
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
+        }
+    }
+
+    /**
+     * 【新增】獲取指定條件下實際有銷售數據的產品名稱列表
+     */
+    @GetMapping("/api/dashboard/sales-analysis/available-product-names")
+    @ResponseBody
+    public ResponseEntity<?> getAvailableProductNames(
+            @RequestParam(required = false) List<Integer> years,
+            @RequestParam(required = false) List<Integer> quarters,
+            @RequestParam(required = false) String storeMode,
+            @RequestParam(required = false) List<Long> storeIds,
+            @RequestParam(required = false, defaultValue = "false") boolean hasOnline) { // 【新增】接收 hasOnline 參數
+
+        if (years == null || years.isEmpty()) {
+            return ResponseEntity.ok(Map.of("success", true, "productNames", new ArrayList<>()));
+        }
+
+        try {
+            // 【修復】調用 Repository 方法，傳遞所有必要參數
+            List<String> results = quarterlySalesReportRepository.findDistinctProductNamesByFilters(
+                    years,
+                    quarters,
+                    storeMode,
+                    storeIds,
+                    hasOnline // 【新增】傳遞 hasOnline 標記
+            );
+
+            // 過濾空值並排序
+            Set<String> validNames = results.stream()
+                    .filter(name -> name != null && !name.trim().isEmpty())
+                    .collect(Collectors.toCollection(TreeSet::new));
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("productNames", validNames);
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
         }
     }

@@ -76,4 +76,60 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
 
     @Query("SELECT DISTINCT q.year, q.quarter FROM QuarterlySalesReport q WHERE q.year IN :years ORDER BY q.year ASC, q.quarter ASC")
     List<Object[]> findDistinctYearQuartersByYears(@Param("years") List<Integer> years);
+
+    /**
+     * 根據年份和季度列表，查詢去重後的渠道和門店ID
+     */
+    @Query("SELECT DISTINCT r.salesChannel, r.storeId FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years AND r.quarter IN :quarters")
+    List<Object[]> findDistinctChannelsAndStoreIdsByYearsAndQuarters(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters
+    );
+
+    /**
+     * 【最終修復版】根據年份、季度、門店模式及店鋪ID，查詢去重後的品牌與分類
+     * 支持 specific 模式下混合篩選：線上總倉 + 指定實體店鋪
+     */
+    @Query(value = "SELECT DISTINCT brand, category FROM quarterly_sales_report " +
+            "WHERE year IN (:years) " +
+            "AND (:quarters IS NULL OR quarter IN (:quarters)) " +
+            "AND (" +
+            "(:storeMode = 'all') OR " +
+            "(:storeMode = 'online' AND sales_channel = 'ONLINE') OR " +
+            "(:storeMode = 'offline' AND sales_channel = 'OFFLINE') OR " +
+            "(:storeMode = 'specific' AND :hasOnline = true AND (sales_channel = 'ONLINE' OR (sales_channel = 'OFFLINE' AND store_id IN (:storeIds)))) OR " +
+            "(:storeMode = 'specific' AND :hasOnline = false AND sales_channel = 'OFFLINE' AND store_id IN (:storeIds))" +
+            ")", nativeQuery = true)
+    List<Object[]> findDistinctBrandsAndCategoriesByFilters(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("storeMode") String storeMode,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("hasOnline") boolean hasOnline
+    );
+
+    /**
+     * 【最終修復版】根據年份、季度、門店模式及門店ID，查詢去重後的產品名稱
+     * 使用原生 SQL 以避免 Hibernate 6 對 List<Integer> 參數的類型綁定錯誤
+     * 支持 specific 模式下混合篩選：線上總倉 + 指定實體店鋪
+     */
+    @Query(value = "SELECT DISTINCT product_name FROM quarterly_sales_report " +
+            "WHERE year IN (:years) " +
+            "AND (:quarters IS NULL OR quarter IN (:quarters)) " +
+            "AND (" +
+            "(:storeMode = 'all') OR " +
+            "(:storeMode = 'online' AND sales_channel = 'ONLINE') OR " +
+            "(:storeMode = 'offline' AND sales_channel = 'OFFLINE') OR " +
+            "(:storeMode = 'specific' AND :hasOnline = true AND (sales_channel = 'ONLINE' OR (sales_channel = 'OFFLINE' AND store_id IN (:storeIds)))) OR " +
+            "(:storeMode = 'specific' AND :hasOnline = false AND sales_channel = 'OFFLINE' AND store_id IN (:storeIds))" +
+            ")", nativeQuery = true)
+    List<String> findDistinctProductNamesByFilters(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("storeMode") String storeMode,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("hasOnline") boolean hasOnline
+    );
+
 }
