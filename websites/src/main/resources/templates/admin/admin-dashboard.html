@@ -3972,11 +3972,9 @@
                 storeListDiv.innerHTML = html;
 
                 // 為動態生成的門店 Checkbox 綁定 change 事件
-                // 這樣無論是用戶勾選 ONLINE 還是其他店鋪，都會觸發查詢
                 const storeCheckboxes = storeListDiv.querySelectorAll('.sa-store-cb');
                 storeCheckboxes.forEach(cb => {
                     cb.addEventListener('change', async () => {
-                        // 只有當當前選中的 Radio 是 "specific" 時，勾選 Checkbox 才有意義
                         const currentMode = document.querySelector('input[name="saStoreMode"]:checked')?.value;
                         if (currentMode === 'specific') {
                             await updateFilterOptionsAvailability();
@@ -3986,7 +3984,7 @@
             }
 
             // ==========================================
-            // 1. 品牌下拉框互斥邏輯與預覽區渲染 (保持原樣)
+            // 1. 品牌下拉框互斥邏輯與預覽區渲染
             // ==========================================
             const brandSelect = document.getElementById('saBrandSelect');
             const brandPreviewText = document.getElementById('saBrandPreviewText');
@@ -4011,6 +4009,14 @@
                             option.value = brand; option.textContent = brand;
                             brandSelect.appendChild(option);
                         });
+                    }
+
+                    // 檢查是否有具體品牌被禁用，如果有則禁用「全部品牌」
+                    const allOption = brandSelect.options[0];
+                    const specificOptions = Array.from(brandSelect.options).slice(1);
+                    const hasDisabledBrand = specificOptions.some(opt => opt.disabled);
+                    if (hasDisabledBrand) {
+                        allOption.disabled = true;
                     }
 
                     const updateBrandPreview = (options) => {
@@ -4065,7 +4071,6 @@
             const categorySelect = document.getElementById('saCategorySelect');
             const categoryPreviewText = document.getElementById('saCategoryPreviewText');
 
-            // 定義中文映射表
             const categoryMap = {
                 'dive': '潛水錶',
                 'dress': '正裝錶',
@@ -4077,18 +4082,15 @@
 
             if (categorySelect && categoryPreviewText) {
                 try {
-                    // 從後端獲取去重後的分類列表
                     const res = await fetch('/admin/api/dashboard/sales-analysis/available-categories');
                     const result = await res.json();
 
-                    // 清空現有選項（保留第一個）
                     categorySelect.innerHTML = '<option value="__ALL__">全部分類</option>';
 
                     if (result.success && result.data && result.data.length > 0) {
                         result.data.forEach(categoryKey => {
                             const option = document.createElement('option');
                             option.value = categoryKey;
-                            // 【關鍵】使用 categoryMap 進行中文顯示，若無映射則顯示原始 key
                             option.textContent = categoryMap[categoryKey] || categoryKey;
                             categorySelect.appendChild(option);
                         });
@@ -4098,7 +4100,6 @@
                         categorySelect.appendChild(opt);
                     }
 
-                    // 輔助函數：更新分類預覽區文字
                     const updateCategoryPreview = () => {
                         const options = Array.from(categorySelect.options);
                         const allOption = options[0];
@@ -4108,7 +4109,6 @@
                             categoryPreviewText.innerHTML = '<i class="fas fa-check-circle"></i> 當前篩選：全部分類';
                             categoryPreviewText.style.color = '#28a745';
                         } else if (selectedSpecificOptions.length > 0) {
-                            // 【關鍵】預覽區也使用中文映射
                             const names = selectedSpecificOptions.map(o => categoryMap[o.value] || o.value).join('、');
                             categoryPreviewText.innerHTML = `<i class="fas fa-tags"></i> 已選分類：${names}`;
                             categoryPreviewText.style.color = '#28a745';
@@ -4118,7 +4118,6 @@
                         }
                     };
 
-                    // 綁定 change 事件實現互斥
                     categorySelect.addEventListener('change', function () {
                         const options = Array.from(this.options);
                         const allOption = options[0];
@@ -4137,7 +4136,6 @@
                         updateCategoryPreview();
                     });
 
-                    // 初始化預覽狀態
                     updateCategoryPreview();
 
                 } catch (error) {
@@ -4151,50 +4149,38 @@
             // ==========================================
             await loadAvailableYears();
 
-            // --- 綁定年份變化監聽器 ---
             const yearCheckboxes = document.querySelectorAll('.sa-year-cb');
             yearCheckboxes.forEach(cb => {
                 cb.addEventListener('change', () => {
-                    // 年份變化時，先更新季度可用性（因為季度依賴年份）
                     updateQuarterAvailabilityBasedOnYears();
-                    // 然後更新門店/渠道可用性（因為門店依賴年份+季度）
                     updateStoreAndChannelAvailability();
                 });
             });
 
-            // --- 綁定季度變化監聽器 ---
             const quarterCheckboxes = document.querySelectorAll('.sa-quarter-cb');
             quarterCheckboxes.forEach(cb => {
                 cb.addEventListener('change', () => {
-                    // 季度變化時，直接更新門店/渠道可用性
                     updateStoreAndChannelAvailability();
                 });
             });
 
-            // --- 綁定時間模式切換監聽器 (Year <-> Quarter) ---
             const timeModeRadios = document.querySelectorAll('input[name="saTimeMode"]');
             timeModeRadios.forEach(radio => {
                 radio.addEventListener('change', () => {
-                    toggleSaTimeInputs(); // 確保 UI 顯示/隱藏正確
-                    // 模式切換可能導致季度選項的可用性變化，進而影響門店
+                    toggleSaTimeInputs();
                     updateQuarterAvailabilityBasedOnYears();
                     updateStoreAndChannelAvailability();
                 });
             });
 
-            // --- 綁定門店模式切換監聽器 (All/Online/Offline/Specific) ---
-            // 【核心修改】：這裡只負責 UI 顯示，不再直接調用 API，避免 specific 模式下未勾選就查詢
             const storeModeRadios = document.querySelectorAll('input[name="saStoreMode"]');
             storeModeRadios.forEach(radio => {
                 radio.addEventListener('change', async () => {
-                    toggleSaStoreInputs(); // 1. 先處理 UI 顯示/隱藏
+                    toggleSaStoreInputs();
 
-                    // 【核心修改】：如果是 "specific" 模式，不要立即查 API！
-                    // 因為用戶還沒勾選具體門店。等待用戶勾選 Checkbox 時再查。
                     if (radio.value !== 'specific') {
-                        await updateFilterOptionsAvailability(); // 非 specific 模式（全平台/線上/線下）依然即時查詢
+                        await updateFilterOptionsAvailability();
                     } else {
-                        // 如果切換到 specific，且之前有勾選過，可以考慮重置或保持，但這裡我們選擇「不動作」，等待 Checkbox 觸發
                         console.log("已切換至特定門店模式，請勾選下方選項以加載數據");
                     }
                 });
@@ -4203,11 +4189,8 @@
             // ==========================================
             // 4. 【核心】初始化時立即執行一次檢查
             // ==========================================
-            // 這確保頁面剛加載時，如果沒有默認選中年份，門店和季度是禁用的
             updateQuarterAvailabilityBasedOnYears();
             updateStoreAndChannelAvailability();
-
-            // 確保初始的門店下拉框顯示狀態正確
             toggleSaStoreInputs();
         }
 
@@ -4640,37 +4623,77 @@
 
         /**
          * 輔助函數：根據有效值列表更新 Select 選項的 disabled 狀態
-         * 【修復】確保在啟用時恢復樣式
+         * 在此處同步檢查並控制「全部品牌/分類」的禁用狀態
          */
         function updateSelectOptions(selectId, validValues, allValue) {
             const select = document.getElementById(selectId);
             if (!select) return;
 
+            let hasAnyDisabledSpecific = false;
+
+            // 1. 遍歷所有具體選項，設置禁用狀態與樣式
             Array.from(select.options).forEach(option => {
-                const isValid = option.value === allValue || option.value === '' || validValues.includes(option.value);
+                // 跳過 "全部" 選項，稍後單獨處理
+                if (option.value === allValue || option.value === '') return;
+
+                const isValid = validValues.includes(option.value);
+
+                // 標記是否有具體選項被禁用
+                if (!isValid) {
+                    hasAnyDisabledSpecific = true;
+                }
+
                 option.disabled = !isValid;
 
+                // 【關鍵修復】顯式重置或設置樣式，避免灰色殘留
                 if (!isValid) {
-                    option.style.color = '#adb5bd';
-                    option.style.fontStyle = 'italic';
-                    option.selected = false; // 【安全起見】禁用的選項不應被選中
+                    option.style.color = '#adb5bd';      // 禁用時：灰色
+                    option.style.fontStyle = 'italic';   // 禁用時：斜體
+                    option.selected = false;             // 禁用的選項不應被選中
                 } else {
-                    option.style.color = '';
-                    option.style.fontStyle = '';
+                    option.style.color = '';             // 啟用時：清除自定義顏色（恢復黑色）
+                    option.style.fontStyle = '';         // 啟用時：清除斜體
                 }
             });
+
+            // 2. 【關鍵邏輯】只要有任何一個具體品牌被禁用，就禁用「全部品牌」
+            const allOption = select.querySelector(`option[value="${allValue}"]`);
+            if (allOption) {
+                allOption.disabled = hasAnyDisabledSpecific;
+
+                // 【關鍵修復】確保「全部品牌」啟用時，樣式也是正常的黑色
+                if (!hasAnyDisabledSpecific) {
+                    allOption.style.color = '';          // 恢復黑色
+                    allOption.style.fontStyle = '';      // 恢復正常字體
+                } else {
+                    allOption.style.color = '#adb5bd';   // 禁用時變灰
+                    allOption.style.fontStyle = 'italic';
+                }
+
+                // 如果「全部品牌」剛剛被禁用，且當前正處於選中狀態，必須強制取消選中
+                if (hasAnyDisabledSpecific && allOption.selected) {
+                    allOption.selected = false;
+                    // 觸發預覽區更新
+                    if (selectId === 'saBrandSelect' && typeof updateBrandPreview === 'function') {
+                        updateBrandPreview(select.options);
+                    } else if (selectId === 'saCategorySelect' && typeof updateCategoryPreview === 'function') {
+                        updateCategoryPreview();
+                    }
+                }
+            }
         }
 
         /**
-         * 【新增】輔助函數：禁用指定下拉框的所有選項，並清除選中狀態
+         * 輔助函數：禁用指定下拉框的所有選項
+         * 同時確保「全部品牌」也被正確禁用
          */
         function disableAllOptions(...selectIds) {
             selectIds.forEach(id => {
                 const select = document.getElementById(id);
                 if (select) {
                     Array.from(select.options).forEach(opt => {
-                        opt.disabled = true; // 禁用所有選項，包括 __ALL__
-                        opt.selected = false; // 【關鍵】清除選中狀態
+                        opt.disabled = true;
+                        opt.selected = false;
                         opt.style.color = '#adb5bd';
                         opt.style.fontStyle = 'italic';
                     });
