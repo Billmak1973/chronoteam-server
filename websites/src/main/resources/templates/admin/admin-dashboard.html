@@ -2126,6 +2126,9 @@
         let availableStoresForChart = [];
         // 全局變量：緩存已加載的品牌列表，防止重複請求
         let cachedBrandsForAnalysis = null;
+        // 記錄上一次的時間模式，用於偵測「年↔季」切換方向
+        // 初始值與 HTML 默認勾選 (value="year" checked) 保持一致
+        let lastSaTimeMode = 'year';
 
         const CHART_PANELS = {
             revenue: {
@@ -3786,7 +3789,7 @@
         // ==========================================
 
         /**
-         * 切換時間輸入框顯示
+         * 【核心修改】切換時間輸入框顯示 + 偵測模式切換並清空勾選
          */
         function toggleSaTimeInputs() {
             const mode = document.querySelector('input[name="saTimeMode"]:checked').value;
@@ -3796,6 +3799,49 @@
             yearSelector.style.display = 'block';
             // 只有當選擇「按季度細分」時才顯示季度選擇器
             quarterSelector.style.display = (mode === 'quarter') ? 'block' : 'none';
+
+            // ==========================================
+            // 【新增】偵測切換方向，執行對應的清空邏輯
+            // ==========================================
+            if (lastSaTimeMode !== mode) {
+                if (lastSaTimeMode === 'year' && mode === 'quarter') {
+                    // 按年匯總 → 按季度細分：清空「年份」勾選
+                    clearSaYearCheckboxes();
+                    //console.log(' [年→季] 已清空年份勾選');
+                } else if (lastSaTimeMode === 'quarter' && mode === 'year') {
+                    // 按季度細分 → 按年匯總：清空「年份 + 季度」勾選
+                    clearSaYearCheckboxes();
+                    clearSaQuarterCheckboxes();
+                    //console.log(' [季→年] 已清空年份與季度勾選');
+                }
+
+                // 【關鍵】程式化清空不會觸發 change 事件，必須手動刷新聯動狀態：
+                // 1. 無年份 → 季度全禁用
+                // 2. 無年份 → 門店/渠道 Radio 全禁用 + 品牌/分類/產品全禁用 + 預覽區紅色警告
+                updateQuarterAvailabilityBasedOnYears();
+                updateStoreAndChannelAvailability();
+            }
+
+            // 更新記錄，供下次比對
+            lastSaTimeMode = mode;
+        }
+
+        /**
+         * 清空年份 Checkbox 勾選
+         */
+        function clearSaYearCheckboxes() {
+            document.querySelectorAll('.sa-year-cb').forEach(cb => {
+                cb.checked = false;
+            });
+        }
+
+        /**
+         * 清空季度 Checkbox 勾選（並同步恢復視覺狀態）
+         */
+        function clearSaQuarterCheckboxes() {
+            document.querySelectorAll('.sa-quarter-cb').forEach(cb => {
+                cb.checked = false;
+            });
         }
 
         /**
@@ -4066,7 +4112,7 @@
             }
 
             // ==========================================
-            // 2. 【核心修復】分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
+            // 2. 分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
             // ==========================================
             const categorySelect = document.getElementById('saCategorySelect');
             const categoryPreviewText = document.getElementById('saCategoryPreviewText');
@@ -4168,8 +4214,6 @@
             timeModeRadios.forEach(radio => {
                 radio.addEventListener('change', () => {
                     toggleSaTimeInputs();
-                    updateQuarterAvailabilityBasedOnYears();
-                    updateStoreAndChannelAvailability();
                 });
             });
 
@@ -4189,14 +4233,14 @@
             // ==========================================
             // 4. 【核心】初始化時立即執行一次檢查
             // ==========================================
-            updateQuarterAvailabilityBasedOnYears();
-            updateStoreAndChannelAvailability();
+            await updateQuarterAvailabilityBasedOnYears();
+            await updateStoreAndChannelAvailability();
             toggleSaStoreInputs();
         }
 
         /**
-         * 【核心修復】根據選中的年份 和 季度（如果有），動態啟用/禁用門店和渠道選項
-         * 【新增】同時觸發品牌和分類的更新
+         * 根據選中的年份 和 季度（如果有），動態啟用/禁用門店和渠道選項
+         * 同時觸發品牌和分類的更新
          */
         async function updateStoreAndChannelAvailability() {
             // ==========================================
@@ -4224,6 +4268,9 @@
                 storeCheckboxes.forEach(cb => cb.disabled = true);
                 // 連帶禁用品牌/分類
                 disableAllOptions('saBrandSelect', 'saCategorySelect');
+                // 【新增】補跑一次篩選聯動：內部會禁用 saProductNameSelect、清除殘留選中、並顯示紅色警告
+                //因為它的不合法分支已經把三件事全做了，而且提示文字是分情況的：
+                await updateFilterOptionsAvailability();
                 return;
             }
 
@@ -4377,37 +4424,39 @@
          * 【核心修改】切換篩選器與產品預覽區的顯示狀態
          * @param {boolean} showAdvanced - true: 顯示進階篩選 | false: 隱藏篩選並顯示產品預覽
          */
-        function toggleSaFilters(showAdvanced) {
+        async function toggleSaFilters(showAdvanced) {
             const advancedSection = document.getElementById('saAdvancedFilterSection');
             const productPreviewSection = document.getElementById('saProductPreviewSection');
 
             if (showAdvanced) {
-                // 展開模式：顯示品牌/分類，隱藏產品預覽
                 if (advancedSection) advancedSection.style.display = 'block';
                 if (productPreviewSection) productPreviewSection.style.display = 'none';
             } else {
-                // 預覽模式：隱藏品牌/分類，顯示產品預覽
                 if (advancedSection) advancedSection.style.display = 'none';
                 if (productPreviewSection) productPreviewSection.style.display = 'block';
-
-                // 首次切換到預覽模式時，自動加載 productName
-                loadProductNamesFromReport();
+                // 【關鍵】等待 select 真正創建完成後，再執行可用性刷新
+                await loadProductNamesFromReport();
             }
-            // 切換模式後，立即根據新規則刷新可用選項
-            updateFilterOptionsAvailability();
+            await updateFilterOptionsAvailability();
         }
 
         /**
-         * 【新增】從後端 API 加載 QuarterlySalesReport 中的 productName
-         * 改為生成 select 下拉框，與品牌篩選器保持一致的操作體驗
+         * 【完整修復版】從後端 API 加載 QuarterlySalesReport 中的 productName
+         * 修復點：
+         * 1. 防止重複加載，若已加載則直接補一次狀態同步
+         * 2. 創建 DOM 時根據「是否勾選年份」預判並設置 disabled 樣式
+         * 3. 創建完成後主動調用 updateFilterOptionsAvailability 確保初始狀態正確
          */
         async function loadProductNamesFromReport() {
             const container = document.getElementById('saProductNameListContainer');
             const previewText = document.getElementById('saProductNamePreviewText'); // 獲取預覽文字元素
             if (!container) return;
 
-            // 防止重複加載
-            if (container.dataset.loaded === 'true') return;
+            // 【修復 1】防止重複加載：若已加載過，不再重複創建 DOM，直接補一次禁用狀態同步
+            if (container.dataset.loaded === 'true') {
+                await updateFilterOptionsAvailability();
+                return;
+            }
 
             try {
                 const res = await fetch('/admin/api/dashboard/sales-analysis/product-names');
@@ -4421,10 +4470,18 @@
                     select.className = 'form-control';
                     select.style.cssText = 'height: 80px; padding: 0.5rem; font-size: 0.9rem; border-color: #e9ecef; width: 100%;';
 
+                    // 【修復 2】防禦性編程：創建時就判斷當前是否有勾選年份，若無則直接生成為 disabled
+                    const hasYearSelected = document.querySelectorAll('.sa-year-cb:checked').length > 0;
+
                     // 添加默認選項
                     const allOpt = document.createElement('option');
                     allOpt.value = '__ALL__';
                     allOpt.textContent = '全部產品';
+                    if (!hasYearSelected) {
+                        allOpt.disabled = true;
+                        allOpt.style.color = '#adb5bd';
+                        allOpt.style.fontStyle = 'italic';
+                    }
                     select.appendChild(allOpt);
 
                     // 填充產品名稱
@@ -4432,6 +4489,11 @@
                         const opt = document.createElement('option');
                         opt.value = name;
                         opt.textContent = name;
+                        if (!hasYearSelected) {
+                            opt.disabled = true;
+                            opt.style.color = '#adb5bd';
+                            opt.style.fontStyle = 'italic';
+                        }
                         select.appendChild(opt);
                     });
 
@@ -4440,7 +4502,7 @@
                     container.appendChild(select);
                     container.dataset.loaded = 'true';
 
-                    // ★【核心新增】綁定 change 事件實現互斥邏輯與預覽更新
+                    // 【核心新增】綁定 change 事件實現互斥邏輯與預覽更新
                     select.addEventListener('change', function () {
                         const options = Array.from(this.options);
                         const allOption = options[0];
@@ -4484,6 +4546,9 @@
                         previewText.style.color = '#6c757d'; // 使用灰色表示未激活/待操作狀態
                     }
 
+                    // 【修復 3】創建完成後，立即按當前篩選狀態（年份/季度/門店）刷新一次可用選項
+                    await updateFilterOptionsAvailability();
+
                 } else {
                     container.innerHTML = '<span style="color: #dc3545; font-size: 0.85rem;">暫無產品名稱數據</span>';
                 }
@@ -4492,7 +4557,6 @@
                 container.innerHTML = '<span style="color: #dc3545; font-size: 0.85rem;">加載失敗，請刷新重試</span>';
             }
         }
-
 
         async function updateFilterOptionsAvailability() {
             const timeMode = document.querySelector('input[name="saTimeMode"]:checked')?.value || 'year';
@@ -4603,6 +4667,23 @@
                     const result = await res.json();
                     if (result.success) {
                         updateSelectOptions('saProductNameSelect', result.productNames || [], '__ALL__');
+
+                        // 【唯一新增】時間條件已合法 → 清除紅色「請先選擇統計年份」警告
+                        const previewText = document.getElementById('saProductNamePreviewText');
+                        const select = document.getElementById('saProductNameSelect');
+                        if (previewText && select) {
+                            const selectedSpecific = Array.from(select.selectedOptions)
+                                .filter(o => o.value !== '__ALL__' && o.value !== '');
+                            if (selectedSpecific.length > 0) {
+                                // 已有具體產品被選中 → 綠色已選提示
+                                previewText.innerHTML = `<i class="fas fa-filter"></i> 已選產品：${selectedSpecific.map(o => o.textContent).join('、')}`;
+                                previewText.style.color = '#28a745';
+                            } else {
+                                // 沒有選 → 恢復中性灰色提示（不再是紅色警告）
+                                previewText.innerHTML = '<i class="fas fa-info-circle"></i> 請選擇要分析的產品';
+                                previewText.style.color = '#6c757d';
+                            }
+                        }
                     }
                 }
             } catch (error) {
