@@ -450,6 +450,7 @@
                 font-size: 0.9rem;
             }
         }
+
         .btn-export-animated {
             position: relative;
         }
@@ -742,12 +743,12 @@
                             onclick="switchChartPanel('new-users')">
                             <i class="fas fa-user-plus"></i> 新增用戶趨勢分析
                         </button>
-                        <!-- 🌟 新增：銷售績效多維分析按鈕 -->
+                        <!-- 銷售績效多維分析按鈕 -->
                         <button type="button" class="chart-tab-btn" data-chart-panel="sales-analysis"
                             onclick="switchChartPanel('sales-analysis')">
                             <i class="fas fa-chart-pie"></i> 銷售績效多維分析
                         </button>
-                        <!-- 🌟 以後新增圖表，在這裡加按鈕即可，例如：
+                        <!--  以後新增圖表，在這裡加按鈕即可，例如：
                 <button type="button" class="chart-tab-btn" data-chart-panel="brand"
                         onclick="switchChartPanel('brand')">
                     <i class="fas fa-crown"></i> 品牌貢獻度
@@ -1420,6 +1421,8 @@
                                         <option value="brand">🏷️ 按品牌</option>
                                         <option value="category">📂 按分類</option>
                                         <option value="product">⌚ 按商品</option>
+                                        <option value="year">📅 按年度</option>
+                                        <option value="year-quarter">📆 按年度-季度</option>
                                     </select>
                                 </div>
 
@@ -3507,7 +3510,7 @@
             const seriesArr = [];
 
             data.series.forEach((s, idx) => {
-                // 🌟 根據模式選擇顏色來源
+                //  根據模式選擇顏色來源
                 let color;
                 if (isMultiStoreMetricMode) {
                     color = MULTI_STORE_COLORS[idx % MULTI_STORE_COLORS.length];
@@ -3615,7 +3618,7 @@
                 },
                 yAxis: {
                     type: 'value',
-                    name: yAxisName, // 🌟 動態Y軸標題
+                    name: yAxisName, //  動態Y軸標題
                     position: 'left',
                     axisLabel: {
                         formatter: isMultiStoreMetricMode && yAxisName.includes('HK$')
@@ -3865,6 +3868,9 @@
         /**
          * 【核心修改】切換時間輸入框顯示 + 偵測模式切換並清空勾選
          */
+        /**
+         * 【核心修改】切換時間輸入框顯示 + 偵測模式切換並清空勾選 + 聯動分組依據
+         */
         function toggleSaTimeInputs() {
             const mode = document.querySelector('input[name="saTimeMode"]:checked').value;
             const yearSelector = document.getElementById('saYearSelector');
@@ -3875,29 +3881,48 @@
             quarterSelector.style.display = (mode === 'quarter') ? 'block' : 'none';
 
             // ==========================================
-            // 【新增】偵測切換方向，執行對應的清空邏輯
+            // 【新增】偵測切換方向，執行對應的清空邏輯 (保持原邏輯不變)
             // ==========================================
             if (lastSaTimeMode !== mode) {
                 if (lastSaTimeMode === 'year' && mode === 'quarter') {
-                    // 按年匯總 → 按季度細分：清空「年份」勾選
                     clearSaYearCheckboxes();
-                    //console.log(' [年→季] 已清空年份勾選');
                 } else if (lastSaTimeMode === 'quarter' && mode === 'year') {
-                    // 按季度細分 → 按年匯總：清空「年份 + 季度」勾選
                     clearSaYearCheckboxes();
                     clearSaQuarterCheckboxes();
-                    //console.log(' [季→年] 已清空年份與季度勾選');
                 }
-
-                // 【關鍵】程式化清空不會觸發 change 事件，必須手動刷新聯動狀態：
-                // 1. 無年份 → 季度全禁用
-                // 2. 無年份 → 門店/渠道 Radio 全禁用 + 品牌/分類/產品全禁用 + 預覽區紅色警告
                 updateQuarterAvailabilityBasedOnYears();
                 updateStoreAndChannelAvailability();
             }
-
-            // 更新記錄，供下次比對
             lastSaTimeMode = mode;
+
+            // ==========================================
+            // 【核心新增】聯動控制「分組依據 (saGroupBy)」的可用選項
+            // ==========================================
+            const groupBySelect = document.getElementById('saGroupBy');
+            if (groupBySelect) {
+                const yearOption = groupBySelect.querySelector('option[value="year"]');
+                const yearQuarterOption = groupBySelect.querySelector('option[value="year-quarter"]');
+
+                if (mode === 'year') {
+                    // 情況 A：按年匯總 -> 禁用「按年度-季度」
+                    if (yearQuarterOption) yearQuarterOption.disabled = true;
+                    if (yearOption) yearOption.disabled = false;
+
+                    // 防呆：如果用戶之前選了「按年度-季度」，強制切換回默認的「按門店」
+                    if (groupBySelect.value === 'year-quarter') {
+                        groupBySelect.value = 'store';
+                    }
+                } else if (mode === 'quarter') {
+                    // 情況 B：按季度細分 -> 禁用「按年度」
+                    if (yearOption) yearOption.disabled = true;
+                    if (yearQuarterOption) yearQuarterOption.disabled = false;
+
+                    // 防呆：如果用戶之前選了「按年度」，強制切換回默認的「按門店」
+                    if (groupBySelect.value === 'year') {
+                        groupBySelect.value = 'store';
+                    }
+                }
+            }
         }
 
         /**
@@ -4037,19 +4062,22 @@
             };
         }
 
-        /**
-         * 【真實API】加載銷售分析圖表
-         */
+
         async function loadSalesAnalysisChart() {
-            // 1. 獲取並驗證參數
             const params = getSaFilterParams();
             if (!params) return;
 
-            // 2. 顯示加載狀態
             const container = document.getElementById('salesAnalysisChartContainer');
+
+            // 在覆蓋 innerHTML 之前，先銷毀舊實例，避免幽靈 DOM
+            if (salesChartInstance) {
+                salesChartInstance.dispose();
+                salesChartInstance = null;
+            }
+            const stale = echarts.getInstanceByDom(container);
+            if (stale) stale.dispose();
+
             container.innerHTML = '<div style="text-align:center;"><i class="fas fa-spinner fa-spin" style="font-size:2rem;color:var(--gold);"></i><p style="margin-top:1rem;">正在請求後端數據...</p></div>';
-            container.style.border = 'none';
-            container.style.background = 'white';
 
             try {
                 const res = await fetch('/admin/api/dashboard/sales-analysis', {
@@ -4060,8 +4088,7 @@
                 const data = await res.json();
 
                 if (data.success) {
-                    container.innerHTML = `<div style="text-align:center; color:#28a745;"><i class="fas fa-check-circle" style="font-size:3rem;"></i><p>數據請求成功，等待圖表渲染...</p></div>`;
-                    // TODO: 後續接入真實 ECharts 渲染邏輯
+                    renderEcharts(data.dates, data.series, params.metric);
                 } else {
                     container.innerHTML = `<p style="color:#dc3545; text-align:center;">❌ ${data.message || '查詢失敗'}</p>`;
                 }
@@ -4070,6 +4097,85 @@
                 container.innerHTML = `<p style="color:#dc3545; text-align:center;">❌ 網絡錯誤: ${error.message}</p>`;
             }
         }
+
+        // 用一個全局變量管理實例，順便解決 resize 重複綁定的內存洩漏
+        let salesChartInstance = null;
+
+        function renderEcharts(dates, seriesData, metric) {
+            const chartDom = document.getElementById('salesAnalysisChartContainer');
+            if (!chartDom) return;
+
+            // ★ 核心修復：先徹底銷毀舊實例（無論它掛在哪），再重新 init
+            // 這樣 echarts 會重新接管被 innerHTML 重置過的容器，不會渲染到幽靈 DOM
+            if (salesChartInstance) {
+                salesChartInstance.dispose();
+                salesChartInstance = null;
+            }
+            const stale = echarts.getInstanceByDom(chartDom);
+            if (stale) {
+                stale.dispose();
+            }
+
+            salesChartInstance = echarts.init(chartDom);
+
+            const targetSeries = seriesData.find(s => s.name.includes(metric === 'quantity' ? '數量' : '金額')) || seriesData[0];
+            const yAxisName = metric === 'quantity' ? '銷售數量 (件)' : '銷售金額 (HK$)';
+
+            const option = {
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {type: 'shadow'},
+                    formatter: function (params) {
+                        let res = params[0].name + '<br/>';
+                        params.forEach(item => {
+                            const val = metric === 'quantity' ? item.value + ' 件' : 'HK$ ' + new Intl.NumberFormat('zh-HK').format(item.value);
+                            res += item.marker + item.seriesName + ': <strong>' + val + '</strong><br/>';
+                        });
+                        return res;
+                    }
+                },
+                grid: {left: '3%', right: '4%', bottom: '15%', top: '10%', containLabel: true},
+                xAxis: {
+                    type: 'category',
+                    data: dates,
+                    axisLabel: {rotate: 45, hideOverlap: true},
+                    axisLine: {lineStyle: {color: '#6c757d'}}
+                },
+                yAxis: {
+                    type: 'value',
+                    name: yAxisName,
+                    nameTextStyle: {fontWeight: 'bold', color: '#6c757d'},
+                    axisLine: {lineStyle: {color: '#6c757d'}},
+                    splitLine: {lineStyle: {type: 'dashed', color: '#e9ecef'}}
+                },
+                series: [{
+                    name: targetSeries.name,
+                    type: 'bar',
+                    data: targetSeries.data,
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: '#d4af37'},
+                            {offset: 1, color: '#b8972b'}
+                        ]),
+                        borderRadius: [4, 4, 0, 0]
+                    },
+                    label: {
+                        show: true,
+                        position: 'top',
+                        formatter: function (params) {
+                            return metric === 'quantity' ? params.value : ('HK$ ' + new Intl.NumberFormat('zh-HK', {notation: "compact"}).format(params.value));
+                        }
+                    }
+                }]
+            };
+
+            salesChartInstance.setOption(option);
+        }
+
+        // resize 只綁定一次，不要放在 renderEcharts 內部（否則每點一次就多一個監聽器）
+        window.addEventListener('resize', () => {
+            if (salesChartInstance) salesChartInstance.resize();
+        });
 
         /**
          * 初始化銷售分析面板數據 (包含品牌互斥、分類預覽與年份加載)
@@ -4177,6 +4283,7 @@
                         }
                     });
 
+                    enableClickToggleSelect(brandSelect);
                     updateBrandPreview(brandSelect.options);
 
                 } catch (error) {
@@ -4185,6 +4292,9 @@
                 }
             }
 
+            // ==========================================
+            // 2. 分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
+            // ==========================================
             // ==========================================
             // 2. 分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
             // ==========================================
@@ -4205,30 +4315,36 @@
                     const res = await fetch('/admin/api/dashboard/sales-analysis/available-categories');
                     const result = await res.json();
 
+                    // 重置選項
                     categorySelect.innerHTML = '<option value="__ALL__">全部分類</option>';
 
                     if (result.success && result.data && result.data.length > 0) {
                         result.data.forEach(categoryKey => {
                             const option = document.createElement('option');
                             option.value = categoryKey;
+                            // 顯示中文名稱
                             option.textContent = categoryMap[categoryKey] || categoryKey;
                             categorySelect.appendChild(option);
                         });
                     } else {
                         const opt = document.createElement('option');
-                        opt.value = ""; opt.textContent = "暫無分類數據"; opt.disabled = true;
+                        opt.value = "";
+                        opt.textContent = "暫無分類數據";
+                        opt.disabled = true;
                         categorySelect.appendChild(opt);
                     }
 
+                    // 【關鍵修復點 A】：定義並綁定更新預覽的函數
                     const updateCategoryPreview = () => {
                         const options = Array.from(categorySelect.options);
-                        const allOption = options[0];
+                        const allOption = options[0]; // "__ALL__"
                         const selectedSpecificOptions = options.filter(o => o.selected && o.value !== '__ALL__');
 
                         if (allOption.selected) {
                             categoryPreviewText.innerHTML = '<i class="fas fa-check-circle"></i> 當前篩選：全部分類';
                             categoryPreviewText.style.color = '#28a745';
                         } else if (selectedSpecificOptions.length > 0) {
+                            // 將選中的值轉換為中文顯示
                             const names = selectedSpecificOptions.map(o => categoryMap[o.value] || o.value).join('、');
                             categoryPreviewText.innerHTML = `<i class="fas fa-tags"></i> 已選分類：${names}`;
                             categoryPreviewText.style.color = '#28a745';
@@ -4238,24 +4354,33 @@
                         }
                     };
 
+                    // 【關鍵修復點 B】：綁定 change 事件實現互斥邏輯
                     categorySelect.addEventListener('change', function () {
                         const options = Array.from(this.options);
                         const allOption = options[0];
                         const specificOptions = options.slice(1);
 
                         if (allOption.selected) {
+                            // 如果選了「全部分類」，取消其他所有選項
                             specificOptions.forEach(opt => opt.selected = false);
                         } else {
+                            // 如果選了具體分類，取消「全部分類」
                             const hasSpecificSelected = specificOptions.some(opt => opt.selected);
                             if (hasSpecificSelected) {
                                 allOption.selected = false;
                             } else {
-                                allOption.selected = true;
+                                // 防呆：如果都沒選，自動勾回「全部分類」
+                                // allOption.selected = true;
                             }
                         }
+                        // 觸發預覽更新
                         updateCategoryPreview();
                     });
 
+                    // 【關鍵修復點 C】：啟用點擊切換功能（解決原生 multiple select 單擊覆蓋問題）
+                    enableClickToggleSelect(categorySelect);
+
+                    // 初始化預覽狀態
                     updateCategoryPreview();
 
                 } catch (error) {
@@ -4312,6 +4437,25 @@
             toggleSaStoreInputs();
         }
 
+        /**
+         * 將 <select multiple> 改為「單擊切換選中/取消」模式
+         * 解決原生行為「單擊只保留最後一個選項」的問題
+         */
+        function enableClickToggleSelect(select) {
+            if (!select || select.dataset.toggleBound === 'true') return;
+            select.dataset.toggleBound = 'true'; // 防止重複綁定
+
+            select.addEventListener('mousedown', function (e) {
+                const option = e.target.closest('option');
+                // 點到滾動條等非選項區域時不攔截，保持正常滾動
+                if (!option || option.disabled) return;
+
+                e.preventDefault();                 // ★ 關鍵：阻止原生「單擊覆蓋選中」
+                option.selected = !option.selected; // ★ 單擊 = 選中，再單擊 = 取消
+                // 手動觸發 change，讓原有的互斥邏輯與預覽區更新照常執行
+                select.dispatchEvent(new Event('change', {bubbles: true}));
+            });
+        }
         /**
          * 根據選中的年份 和 季度（如果有），動態啟用/禁用門店和渠道選項
          * 同時觸發品牌和分類的更新
@@ -4576,33 +4720,51 @@
                     container.appendChild(select);
                     container.dataset.loaded = 'true';
 
-                    // 【核心新增】綁定 change 事件實現互斥邏輯與預覽更新
+                    // 【核心修復】綁定 change 事件實現互斥邏輯與預覽更新
                     select.addEventListener('change', function () {
                         const options = Array.from(this.options);
-                        const allOption = options[0];
-                        const specificOptions = options.slice(1);
+                        const allOption = options[0]; // "__ALL__"
+                        const specificOptions = options.slice(1); // 具體產品
 
-                        // 檢查是否選中了具體產品
+                        // 1. 檢查是否選中了「全部產品」
+                        const isAllSelected = allOption.selected;
+
+                        // 2. 檢查是否選中了任何「具體產品」
                         const hasSpecificSelected = specificOptions.some(opt => opt.selected);
 
-                        if (allOption.selected) {
-                            // 如果選了「全部產品」，取消其他所有選項
+                        if (isAllSelected) {
+                            // 情況 A：用戶點擊了「全部產品」
+                            // -> 取消所有具體產品的選中狀態
                             specificOptions.forEach(opt => opt.selected = false);
+
+                            // 更新預覽
                             previewText.innerHTML = '<i class="fas fa-check-circle"></i> 當前篩選：全部產品';
                             previewText.style.color = '#28a745';
-                        } else if (hasSpecificSelected) {
-                            // 如果選了具體產品，取消「全部產品」
+                        }
+                        else if (hasSpecificSelected) {
+                            // 情況 B：用戶選中了具體產品（無論是否同時選中了全部，這裡假設 enableClickToggleSelect 已經處理了互斥）
+                            // -> 確保「全部產品」未被選中（防禦性編程）
                             allOption.selected = false;
+
+                            // 更新預覽
                             const names = specificOptions.filter(o => o.selected).map(o => o.textContent).join('、');
                             previewText.innerHTML = `<i class="fas fa-filter"></i> 已選產品：${names}`;
                             previewText.style.color = '#28a745';
-                        } else {
-                            // 防呆：如果都沒選，自動勾回「全部產品」
-                            allOption.selected = true;
+                        }
+                        else {
+                            // 情況 C：用戶取消了最後一個具體產品，且「全部產品」也沒選
+                            // -> 防呆：自動勾回「全部產品」
+                            //allOption.selected = true;
+
+                            // 更新預覽
                             previewText.innerHTML = '<i class="fas fa-check-circle"></i> 當前篩選：全部產品';
                             previewText.style.color = '#28a745';
                         }
                     });
+
+                    // 【關鍵步驟】啟用點擊切換功能
+                    // 這會攔截 mousedown，阻止原生行為，並手動觸發上面的 change 事件
+                    enableClickToggleSelect(select);
 
                     // 初始化預覽狀態：檢查是否真的有選項被選中
                     const hasSelected = Array.from(select.options).some(opt => opt.selected && opt.value !== '__ALL__');
@@ -4620,7 +4782,7 @@
                         previewText.style.color = '#6c757d'; // 使用灰色表示未激活/待操作狀態
                     }
 
-                    // 【修復 3】創建完成後，立即按當前篩選狀態（年份/季度/門店）刷新一次可用選項
+                    // 創建完成後，立即按當前篩選狀態（年份/季度/門店）刷新一次可用選項
                     await updateFilterOptionsAvailability();
 
                 } else {

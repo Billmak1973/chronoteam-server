@@ -1,16 +1,14 @@
 package org.example.website.controller;
 
 import org.example.website.dto.Result;
+import org.example.website.dto.SalesAnalysisRequest;
 import org.example.website.entity.*;
 import org.example.website.repository.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -1686,5 +1684,69 @@ public class AdminDashboardController {
             e.printStackTrace();
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", e.getMessage()));
         }
+    }
+
+    @PostMapping("/api/dashboard/sales-analysis")
+    public ResponseEntity<?> getSalesAnalysis(@RequestBody SalesAnalysisRequest request) {
+        // 1. 基礎校驗
+        if (request.getYears() == null || request.getYears().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請至少選擇一個統計年份"));
+        }
+
+        List<String> dates = new ArrayList<>();
+        List<BigDecimal> amounts = new ArrayList<>();
+        List<Integer> quantities = new ArrayList<>();
+
+        // 2. 根據 timeMode 執行查詢並組裝數據
+        if ("year".equals(request.getTimeMode())) {
+            List<Object[]> results = quarterlySalesReportRepository.findAggregatedByYear(request.getYears());
+            for (Object[] row : results) {
+                dates.add(row[0] + "年");
+                amounts.add(row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
+                quantities.add(row[2] != null ? ((Number) row[2]).intValue() : 0);
+            }
+        } else if ("quarter".equals(request.getTimeMode())) {
+            if (request.getQuarters() == null || request.getQuarters().isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "按季度細分時，請至少選擇一個季度"));
+            }
+            List<Object[]> results = quarterlySalesReportRepository.findAggregatedByQuarter(request.getYears(), request.getQuarters());
+            for (Object[] row : results) {
+                dates.add(row[0] + "年 Q" + row[1]); // 例如: "2024年 Q1"
+                amounts.add(row[2] != null ? (BigDecimal) row[2] : BigDecimal.ZERO);
+                quantities.add(row[3] != null ? ((Number) row[3]).intValue() : 0);
+            }
+        } else {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "無效的時間範圍模式"));
+        }
+
+        // 3. 處理排序（同步反轉，防止數組錯位）
+        if ("desc".equals(request.getSortOrder())) {
+            Collections.reverse(dates);
+            Collections.reverse(amounts);
+            Collections.reverse(quantities);
+        }
+
+        // 4. 構建 ECharts 標準響應結構
+        List<Map<String, Object>> series = new ArrayList<>();
+
+        // 根據前端請求的 metric 決定返回哪些 series（預設返回金額）
+        if ("quantity".equals(request.getMetric())) {
+            Map<String, Object> qtySeries = new HashMap<>();
+            qtySeries.put("name", "銷售數量 (件)");
+            qtySeries.put("data", quantities);
+            series.add(qtySeries);
+        } else {
+            Map<String, Object> amtSeries = new HashMap<>();
+            amtSeries.put("name", "銷售金額 (HK$)");
+            amtSeries.put("data", amounts);
+            series.add(amtSeries);
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("dates", dates);    // X 軸數據
+        response.put("series", series);  // Y 軸系列數據
+
+        return ResponseEntity.ok(response);
     }
 }

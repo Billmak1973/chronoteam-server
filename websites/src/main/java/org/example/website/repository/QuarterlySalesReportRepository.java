@@ -132,4 +132,30 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("hasOnline") boolean hasOnline
     );
 
+    /**
+     * 【新增】按「年份」聚合銷售數據 (按年份升序排列，適合圖表 X 軸)
+     */
+    @Query("SELECT r.year, " +
+            "COALESCE(SUM(r.totalAmount), 0), " +
+            "COALESCE(SUM(r.quantity), 0), " +
+            "COALESCE(SUM(r.refundAmount), 0) " +
+            "FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years " +
+            "GROUP BY r.year " +
+            "ORDER BY r.year ASC")
+    List<Object[]> findAggregatedByYear(@Param("years") List<Integer> years);
+
+    /**
+     * 【新增】按「年份 + 季度」聚合銷售數據 (按年份、季度升序排列，適合圖表 X 軸)
+     */
+    @Query("SELECT r.year, r.quarter, " +
+            "COALESCE(SUM(r.totalAmount), 0), " +
+            "COALESCE(SUM(r.quantity), 0), " +
+            "COALESCE(SUM(r.refundAmount), 0) " +
+            "FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years AND r.quarter IN :quarters " +
+            "GROUP BY r.year, r.quarter " +
+            "ORDER BY r.year ASC, r.quarter ASC")
+    List<Object[]> findAggregatedByQuarter(@Param("years") List<Integer> years, @Param("quarters") List<Integer> quarters);
+
 }
