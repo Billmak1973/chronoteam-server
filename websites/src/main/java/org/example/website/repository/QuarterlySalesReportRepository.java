@@ -133,29 +133,55 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
     );
 
     /**
-     * 【新增】按「年份」聚合銷售數據 (按年份升序排列，適合圖表 X 軸)
+     * 【最終修復版】按年份聚合，支持全平台、純線上、純線下、混合模式
+     * 邏輯說明：
+     * 1. 通過 filterStores 布林值決定是否啟用門店 ID 過濾，避免 Hibernate 對 List 參數進行 IS NULL 檢查導致類型錯誤。
+     * 2. 如果 filterStores 為 false，則忽略 storeIds 列表。
+     * 3. 如果 filterStores 為 true，則檢查 r.storeId 是否在列表中，或者 (r.storeId 為 NULL 且我們明確要求包含線上)。
      */
     @Query("SELECT r.year, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
-            "COALESCE(SUM(r.quantity), 0), " +
-            "COALESCE(SUM(r.refundAmount), 0) " +
+            "COALESCE(SUM(r.quantity), 0) " +
             "FROM QuarterlySalesReport r " +
             "WHERE r.year IN :years " +
-            "GROUP BY r.year " +
-            "ORDER BY r.year ASC")
-    List<Object[]> findAggregatedByYear(@Param("years") List<Integer> years);
+            "AND (:channel IS NULL OR r.salesChannel = :channel) " +
+            "AND (" +
+            "   :filterStores = false OR " + // 情況A: 不限制門店
+            "   r.storeId IN :storeIds OR " + // 情況B: 指定實體門店
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" + // 情況C: 包含線上總倉
+            ") " +
+            "GROUP BY r.year ORDER BY r.year ASC")
+    List<Object[]> findAggregatedByYearFiltered(
+            @Param("years") List<Integer> years,
+            @Param("channel") String channel,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("filterStores") boolean filterStores,
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse
+    );
+
 
     /**
-     * 【新增】按「年份 + 季度」聚合銷售數據 (按年份、季度升序排列，適合圖表 X 軸)
+     * 【最終修復版】按年+季度聚合
+     * 將 :storeIds IS NULL 替換為 :filterStores = false。這解決了 Hibernate 嘗試將 ArrayList 綁定到標量比較運算符時的類型衝突。
      */
     @Query("SELECT r.year, r.quarter, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
-            "COALESCE(SUM(r.quantity), 0), " +
-            "COALESCE(SUM(r.refundAmount), 0) " +
+            "COALESCE(SUM(r.quantity), 0) " +
             "FROM QuarterlySalesReport r " +
             "WHERE r.year IN :years AND r.quarter IN :quarters " +
-            "GROUP BY r.year, r.quarter " +
-            "ORDER BY r.year ASC, r.quarter ASC")
-    List<Object[]> findAggregatedByQuarter(@Param("years") List<Integer> years, @Param("quarters") List<Integer> quarters);
-
+            "AND (:channel IS NULL OR r.salesChannel = :channel) " +
+            "AND (" +
+            "   :filterStores = false OR " +
+            "   r.storeId IN :storeIds OR " +
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
+            ") " +
+            "GROUP BY r.year, r.quarter ORDER BY r.year ASC, r.quarter ASC")
+    List<Object[]> findAggregatedByQuarterFiltered(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("channel") String channel,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("filterStores") boolean filterStores,
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse
+    );
 }

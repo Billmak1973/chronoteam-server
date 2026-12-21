@@ -1686,6 +1686,7 @@ public class AdminDashboardController {
         }
     }
 
+
     @PostMapping("/api/dashboard/sales-analysis")
     public ResponseEntity<?> getSalesAnalysis(@RequestBody SalesAnalysisRequest request) {
         // 1. 基礎校驗
@@ -1693,60 +1694,139 @@ public class AdminDashboardController {
             return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請至少選擇一個統計年份"));
         }
 
-        List<String> dates = new ArrayList<>();
+        String groupBy = request.getGroupBy();
+        if (groupBy == null) groupBy = "year";
+
+        // 2. 【核心邏輯】解析篩選條件
+        String filterChannel = null;          // 用於過濾 ONLINE/OFFLINE 渠道
+        List<Long> filterStoreIds = new ArrayList<>(); // 初始化為空列表，避免 null
+        boolean filterStores = false;         // 【新增】控制是否啟用門店 ID 過濾
+        boolean includeOnlineWarehouse = false; // 是否包含 store_id IS NULL 的數據
+
+        String storeMode = request.getStoreMode();
+        List<String> rawStoreIds = request.getStoreIds();
+
+        if ("all".equals(storeMode)) {
+            // 全平台：不限制渠道，不限制門店，包含線上
+            filterChannel = null;
+            filterStoreIds = Collections.singletonList(-1L); // 佔位符，不會被使用因為 filterStores=false
+            filterStores = false;
+            includeOnlineWarehouse = true;
+        }
+        else if ("online".equals(storeMode)) {
+            // 僅線上：渠道強制 ONLINE，門店不限(因為線上都是NULL)，包含線上
+            filterChannel = "ONLINE";
+            filterStoreIds = Collections.singletonList(-1L);
+            filterStores = false;
+            includeOnlineWarehouse = true;
+        }
+        else if ("offline".equals(storeMode)) {
+            // 僅線下：渠道強制 OFFLINE，門店不限(所有實體店)，不包含線上(NULL)
+            filterChannel = "OFFLINE";
+            filterStoreIds = Collections.singletonList(-1L);
+            filterStores = false;
+            includeOnlineWarehouse = false;
+        }
+        else if ("specific".equals(storeMode) && rawStoreIds != null && !rawStoreIds.isEmpty()) {
+            // 特定模式：解析前端傳來的 ["ONLINE", "1", "2"]
+            boolean hasOnlineTag = rawStoreIds.contains("ONLINE");
+
+            // 提取純數字 ID
+            List<Long> validStoreIds = rawStoreIds.stream()
+                    .filter(id -> id != null && !"ONLINE".equals(id) && !"all".equals(id))
+                    .map(id -> {
+                        try { return Long.valueOf(id); }
+                        catch (NumberFormatException e) { return null; }
+                    })
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList());
+
+            if (hasOnlineTag && validStoreIds.isEmpty()) {
+                // 情況 A: 只勾選了 "ONLINE" -> 等同於 online 模式
+                filterChannel = "ONLINE";
+                filterStoreIds = Collections.singletonList(-1L);
+                filterStores = false;
+                includeOnlineWarehouse = true;
+            }
+            else if (hasOnlineTag && !validStoreIds.isEmpty()) {
+                // 情況 B: 勾選了 "ONLINE" + "實體店" (混合模式)
+                // 渠道不限(因為線上和線下都有)，門店限於選中的實體店，且必須包含線上(NULL)
+                filterChannel = null;
+                filterStoreIds = validStoreIds;
+                filterStores = true; // 【關鍵】啟用門店篩選
+                includeOnlineWarehouse = true;
+            }
+            else {
+                // 情況 C: 只勾選了實體店 (無 ONLINE 標籤)
+                if (validStoreIds.isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請至少選擇一個有效門店"));
+                }
+                filterChannel = null;
+                filterStoreIds = validStoreIds;
+                filterStores = true; // 【關鍵】啟用門店篩選
+                includeOnlineWarehouse = false;
+            }
+        }
+
+        List<String> labels = new ArrayList<>();
         List<BigDecimal> amounts = new ArrayList<>();
         List<Integer> quantities = new ArrayList<>();
 
-        // 2. 根據 timeMode 執行查詢並組裝數據
-        if ("year".equals(request.getTimeMode())) {
-            List<Object[]> results = quarterlySalesReportRepository.findAggregatedByYear(request.getYears());
-            for (Object[] row : results) {
-                dates.add(row[0] + "年");
-                amounts.add(row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
-                quantities.add(row[2] != null ? ((Number) row[2]).intValue() : 0);
+        try {
+            switch (groupBy) {
+                case "year":
+                    List<Object[]> yearResults = quarterlySalesReportRepository
+                            .findAggregatedByYearFiltered(request.getYears(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse);
+                    for (Object[] row : yearResults) {
+                        labels.add(row[0] + "年");
+                        amounts.add(row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
+                        quantities.add(row[2] != null ? ((Number) row[2]).intValue() : 0);
+                    }
+                    break;
+
+                case "year-quarter":
+                    if (request.getQuarters() == null || request.getQuarters().isEmpty()) {
+                        return ResponseEntity.badRequest().body(Map.of("success", false, "message", "按季度細分時，請至少選擇一個季度"));
+                    }
+                    List<Object[]> quarterResults = quarterlySalesReportRepository
+                            .findAggregatedByQuarterFiltered(request.getYears(), request.getQuarters(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse);
+                    for (Object[] row : quarterResults) {
+                        labels.add(row[0] + "年 Q" + row[1]);
+                        amounts.add(row[2] != null ? (BigDecimal) row[2] : BigDecimal.ZERO);
+                        quantities.add(row[3] != null ? ((Number) row[3]).intValue() : 0);
+                    }
+                    break;
+
+                default:
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "message", "暫不支持的分組維度: " + groupBy));
             }
-        } else if ("quarter".equals(request.getTimeMode())) {
-            if (request.getQuarters() == null || request.getQuarters().isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "按季度細分時，請至少選擇一個季度"));
+
+            // 3. 處理排序
+            if ("desc".equals(request.getSortOrder())) {
+                Collections.reverse(labels);
+                Collections.reverse(amounts);
+                Collections.reverse(quantities);
             }
-            List<Object[]> results = quarterlySalesReportRepository.findAggregatedByQuarter(request.getYears(), request.getQuarters());
-            for (Object[] row : results) {
-                dates.add(row[0] + "年 Q" + row[1]); // 例如: "2024年 Q1"
-                amounts.add(row[2] != null ? (BigDecimal) row[2] : BigDecimal.ZERO);
-                quantities.add(row[3] != null ? ((Number) row[3]).intValue() : 0);
-            }
-        } else {
-            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "無效的時間範圍模式"));
+
+            // 4. 構建響應
+            List<Map<String, Object>> series = new ArrayList<>();
+            Map<String, Object> dataSeries = new HashMap<>();
+            String seriesName = "quantity".equals(request.getMetric()) ? "銷售數量 (件)" : "銷售金額 (HK$)";
+            dataSeries.put("name", seriesName);
+            dataSeries.put("data", "quantity".equals(request.getMetric()) ? quantities : amounts);
+            series.add(dataSeries);
+
+            Map<String, Object> response = new HashMap<>();
+            response.put("success", true);
+            response.put("dates", labels);
+            response.put("series", series);
+
+            return ResponseEntity.ok(response);
+
+        } catch (Exception e) {
+            // 建議記錄日誌
+            e.printStackTrace();
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "系統錯誤: " + e.getMessage()));
         }
-
-        // 3. 處理排序（同步反轉，防止數組錯位）
-        if ("desc".equals(request.getSortOrder())) {
-            Collections.reverse(dates);
-            Collections.reverse(amounts);
-            Collections.reverse(quantities);
-        }
-
-        // 4. 構建 ECharts 標準響應結構
-        List<Map<String, Object>> series = new ArrayList<>();
-
-        // 根據前端請求的 metric 決定返回哪些 series（預設返回金額）
-        if ("quantity".equals(request.getMetric())) {
-            Map<String, Object> qtySeries = new HashMap<>();
-            qtySeries.put("name", "銷售數量 (件)");
-            qtySeries.put("data", quantities);
-            series.add(qtySeries);
-        } else {
-            Map<String, Object> amtSeries = new HashMap<>();
-            amtSeries.put("name", "銷售金額 (HK$)");
-            amtSeries.put("data", amounts);
-            series.add(amtSeries);
-        }
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("success", true);
-        response.put("dates", dates);    // X 軸數據
-        response.put("series", series);  // Y 軸系列數據
-
-        return ResponseEntity.ok(response);
     }
 }
