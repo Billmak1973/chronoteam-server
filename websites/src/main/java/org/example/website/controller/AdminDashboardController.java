@@ -1697,41 +1697,65 @@ public class AdminDashboardController {
         String groupBy = request.getGroupBy();
         if (groupBy == null) groupBy = "year";
 
+        // ==========================================
         // 2. 【核心邏輯】解析篩選條件
-        String filterChannel = null;          // 用於過濾 ONLINE/OFFLINE 渠道
+        // ==========================================
+
+        // --- A. 處理季度參數 ---
+        List<Integer> filterQuarterIds = request.getQuarters();
+        boolean filterQuarters = (filterQuarterIds != null && !filterQuarterIds.isEmpty());
+        if (!filterQuarters) {
+            filterQuarterIds = Collections.singletonList(-1); // 佔位符，JPQL 通過 :filterQuarters=false 忽略
+        }
+
+        // --- B. 處理品牌與分類篩選 (新增) ---
+        List<String> rawBrands = request.getBrands();
+        List<String> rawCategories = request.getCategories();
+
+        // 過濾掉 "__ALL__" 或空值，構建實際篩選列表
+        List<String> filterBrandList = (rawBrands != null && !rawBrands.contains("__ALL__"))
+                ? rawBrands.stream().filter(b -> b != null && !b.trim().isEmpty()).collect(Collectors.toList())
+                : Collections.emptyList();
+
+        List<String> filterCategoryList = (rawCategories != null && !rawCategories.contains("__ALL__"))
+                ? rawCategories.stream().filter(c -> c != null && !c.trim().isEmpty()).collect(Collectors.toList())
+                : Collections.emptyList();
+
+        boolean filterBrands = !filterBrandList.isEmpty();
+        boolean filterCategories = !filterCategoryList.isEmpty();
+
+        // 【防呆】確保傳入 Repository 的 List 永遠非空，避免 Hibernate 6 綁定異常
+        if (!filterBrands) filterBrandList = Collections.singletonList("__EMPTY__");
+        if (!filterCategories) filterCategoryList = Collections.singletonList("__EMPTY__");
+        // -------------------------
+
+        // --- C. 處理門店/渠道模式 ---
+        String filterChannel = null;// 用於過濾 ONLINE/OFFLINE 渠道
         List<Long> filterStoreIds = new ArrayList<>(); // 初始化為空列表，避免 null
-        boolean filterStores = false;         // 【新增】控制是否啟用門店 ID 過濾
-        boolean includeOnlineWarehouse = false; // 是否包含 store_id IS NULL 的數據
+        boolean filterStores = false;//控制是否啟用門店 ID 過濾
+        boolean includeOnlineWarehouse = false;  // 是否包含 store_id IS NULL 的數據
 
         String storeMode = request.getStoreMode();
         List<String> rawStoreIds = request.getStoreIds();
 
         if ("all".equals(storeMode)) {
-            // 全平台：不限制渠道，不限制門店，包含線上
             filterChannel = null;
-            filterStoreIds = Collections.singletonList(-1L); // 佔位符，不會被使用因為 filterStores=false
+            filterStoreIds = Collections.singletonList(-1L);
             filterStores = false;
             includeOnlineWarehouse = true;
-        }
-        else if ("online".equals(storeMode)) {
-            // 僅線上：渠道強制 ONLINE，門店不限(因為線上都是NULL)，包含線上
+        } else if ("online".equals(storeMode)) {
             filterChannel = "ONLINE";
             filterStoreIds = Collections.singletonList(-1L);
             filterStores = false;
             includeOnlineWarehouse = true;
-        }
-        else if ("offline".equals(storeMode)) {
-            // 僅線下：渠道強制 OFFLINE，門店不限(所有實體店)，不包含線上(NULL)
+        } else if ("offline".equals(storeMode)) {
             filterChannel = "OFFLINE";
             filterStoreIds = Collections.singletonList(-1L);
             filterStores = false;
             includeOnlineWarehouse = false;
-        }
-        else if ("specific".equals(storeMode) && rawStoreIds != null && !rawStoreIds.isEmpty()) {
-            // 特定模式：解析前端傳來的 ["ONLINE", "1", "2"]
+        } else if ("specific".equals(storeMode) && rawStoreIds != null && !rawStoreIds.isEmpty()) {
             boolean hasOnlineTag = rawStoreIds.contains("ONLINE");
 
-            // 提取純數字 ID
             List<Long> validStoreIds = rawStoreIds.stream()
                     .filter(id -> id != null && !"ONLINE".equals(id) && !"all".equals(id))
                     .map(id -> {
@@ -1742,28 +1766,22 @@ public class AdminDashboardController {
                     .collect(Collectors.toList());
 
             if (hasOnlineTag && validStoreIds.isEmpty()) {
-                // 情況 A: 只勾選了 "ONLINE" -> 等同於 online 模式
                 filterChannel = "ONLINE";
                 filterStoreIds = Collections.singletonList(-1L);
                 filterStores = false;
                 includeOnlineWarehouse = true;
-            }
-            else if (hasOnlineTag && !validStoreIds.isEmpty()) {
-                // 情況 B: 勾選了 "ONLINE" + "實體店" (混合模式)
-                // 渠道不限(因為線上和線下都有)，門店限於選中的實體店，且必須包含線上(NULL)
+            } else if (hasOnlineTag && !validStoreIds.isEmpty()) {
                 filterChannel = null;
                 filterStoreIds = validStoreIds;
-                filterStores = true; // 【關鍵】啟用門店篩選
+                filterStores = true;
                 includeOnlineWarehouse = true;
-            }
-            else {
-                // 情況 C: 只勾選了實體店 (無 ONLINE 標籤)
+            } else {
                 if (validStoreIds.isEmpty()) {
                     return ResponseEntity.badRequest().body(Map.of("success", false, "message", "請至少選擇一個有效門店"));
                 }
                 filterChannel = null;
                 filterStoreIds = validStoreIds;
-                filterStores = true; // 【關鍵】啟用門店篩選
+                filterStores = true;
                 includeOnlineWarehouse = false;
             }
         }
@@ -1775,8 +1793,10 @@ public class AdminDashboardController {
         try {
             switch (groupBy) {
                 case "year":
-                    List<Object[]> yearResults = quarterlySalesReportRepository
-                            .findAggregatedByYearFiltered(request.getYears(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse);
+                    List<Object[]> yearResults = quarterlySalesReportRepository.findAggregatedByYearFiltered(
+                            request.getYears(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                    );
                     for (Object[] row : yearResults) {
                         labels.add(row[0] + "年");
                         amounts.add(row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
@@ -1788,12 +1808,80 @@ public class AdminDashboardController {
                     if (request.getQuarters() == null || request.getQuarters().isEmpty()) {
                         return ResponseEntity.badRequest().body(Map.of("success", false, "message", "按季度細分時，請至少選擇一個季度"));
                     }
-                    List<Object[]> quarterResults = quarterlySalesReportRepository
-                            .findAggregatedByQuarterFiltered(request.getYears(), request.getQuarters(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse);
+                    List<Object[]> quarterResults = quarterlySalesReportRepository.findAggregatedByQuarterFiltered(
+                            request.getYears(), request.getQuarters(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                    );
                     for (Object[] row : quarterResults) {
                         labels.add(row[0] + "年 Q" + row[1]);
                         amounts.add(row[2] != null ? (BigDecimal) row[2] : BigDecimal.ZERO);
                         quantities.add(row[3] != null ? ((Number) row[3]).intValue() : 0);
+                    }
+                    break;
+
+                case "store":
+                    List<Object[]> storeResults = quarterlySalesReportRepository.findAggregatedByStoreFiltered(
+                            request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                    );
+
+                    // 【核心優化】批量查詢門店名稱，避免 N+1 問題
+                    List<Long> realStoreIds = storeResults.stream()
+                            .map(row -> row[0] != null ? ((Number) row[0]).longValue() : null)
+                            .filter(Objects::nonNull).distinct().collect(Collectors.toList());
+
+                    Map<Long, String> storeNameMap = new HashMap<>();
+                    if (!realStoreIds.isEmpty()) {
+                        List<OfflineStore> stores = offlineStoreRepository.findAllById(realStoreIds);
+                        storeNameMap = stores.stream()
+                                .collect(Collectors.toMap(OfflineStore::getStoreId, OfflineStore::getName));
+                    }
+
+                    for (Object[] row : storeResults) {
+                        Long sId = row[0] != null ? ((Number) row[0]).longValue() : null;
+                        BigDecimal amount = row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO;
+                        Integer qty = row[2] != null ? ((Number) row[2]).intValue() : 0;
+
+                        String label = (sId == null) ? "線上總倉"
+                                : storeNameMap.getOrDefault(sId, "未知門店 (" + sId + ")");
+
+                        labels.add(label);
+                        amounts.add(amount);
+                        quantities.add(qty);
+                    }
+                    break;
+
+                // 按品牌分組
+                case "brand":
+                    List<Object[]> brandResults = quarterlySalesReportRepository.findAggregatedByBrandFiltered(
+                            request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                    );
+                    for (Object[] row : brandResults) {
+                        String brandName = row[0] != null ? (String) row[0] : "未分類品牌";
+                        BigDecimal amount = row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO;
+                        Integer qty = row[2] != null ? ((Number) row[2]).intValue() : 0;
+
+                        labels.add(brandName);
+                        amounts.add(amount);
+                        quantities.add(qty);
+                    }
+                    break;
+
+                // 按分類分組
+                case "category":
+                    List<Object[]> categoryResults = quarterlySalesReportRepository.findAggregatedByCategoryFiltered(
+                            request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                    );
+                    for (Object[] row : categoryResults) {
+                        String categoryName = row[0] != null ? (String) row[0] : "未分類";
+                        BigDecimal amount = row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO;
+                        Integer qty = row[2] != null ? ((Number) row[2]).intValue() : 0;
+
+                        labels.add(categoryName);
+                        amounts.add(amount);
+                        quantities.add(qty);
                     }
                     break;
 
@@ -1824,7 +1912,6 @@ public class AdminDashboardController {
             return ResponseEntity.ok(response);
 
         } catch (Exception e) {
-            // 建議記錄日誌
             e.printStackTrace();
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "系統錯誤: " + e.getMessage()));
         }

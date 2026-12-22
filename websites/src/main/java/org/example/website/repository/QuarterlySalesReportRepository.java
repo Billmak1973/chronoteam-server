@@ -146,9 +146,17 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "WHERE r.year IN :years " +
             "AND (:channel IS NULL OR r.salesChannel = :channel) " +
             "AND (" +
-            "   :filterStores = false OR " + // 情況A: 不限制門店
-            "   r.storeId IN :storeIds OR " + // 情況B: 指定實體門店
-            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" + // 情況C: 包含線上總倉
+            "   :filterStores = false OR " +
+            "   r.storeId IN :storeIds OR " +
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
+            ") " +
+            "AND (" +
+            "   :filterBrands = false OR " + // 情況A: 不限制品牌
+            "   r.brand IN :brands" +        // 情況B: 限制指定品牌
+            ") " +
+            "AND (" +
+            "   :filterCategories = false OR " + // 情況C: 不限制分類
+            "   r.category IN :categories" +     // 情況D: 限制指定分類
             ") " +
             "GROUP BY r.year ORDER BY r.year ASC")
     List<Object[]> findAggregatedByYearFiltered(
@@ -156,7 +164,11 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("channel") String channel,
             @Param("storeIds") List<Long> storeIds,
             @Param("filterStores") boolean filterStores,
-            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse,
+            @Param("brands") List<String> brands,
+            @Param("filterBrands") boolean filterBrands,
+            @Param("categories") List<String> categories,
+            @Param("filterCategories") boolean filterCategories
     );
 
 
@@ -175,6 +187,14 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "   r.storeId IN :storeIds OR " +
             "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
             ") " +
+            "AND (" +
+            "   :filterBrands = false OR " +
+            "   r.brand IN :brands" +
+            ") " +
+            "AND (" +
+            "   :filterCategories = false OR " +
+            "   r.category IN :categories" +
+            ") " +
             "GROUP BY r.year, r.quarter ORDER BY r.year ASC, r.quarter ASC")
     List<Object[]> findAggregatedByQuarterFiltered(
             @Param("years") List<Integer> years,
@@ -182,6 +202,144 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("channel") String channel,
             @Param("storeIds") List<Long> storeIds,
             @Param("filterStores") boolean filterStores,
-            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse,
+            @Param("brands") List<String> brands,
+            @Param("filterBrands") boolean filterBrands,
+            @Param("categories") List<String> categories,
+            @Param("filterCategories") boolean filterCategories
     );
+
+
+    /**
+     * 【最終修復版】按門店聚合銷售數據
+     * 邏輯說明：
+     * 1. 通過 filterQuarters 布林值決定是否啟用季度過濾。
+     * 2. 通過 filterStores 布林值決定是否啟用門店 ID 過濾。
+     * 3. 所有 List 參數在 Controller 層已確保非空，避免 Hibernate 綁定異常。
+     */
+    @Query("SELECT r.storeId, " +
+            "COALESCE(SUM(r.totalAmount), 0), " +
+            "COALESCE(SUM(r.quantity), 0) " +
+            "FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years " +
+            "AND (" +
+            "   :filterQuarters = false OR " +
+            "   r.quarter IN :quarters" +
+            ") " +
+            "AND (:channel IS NULL OR r.salesChannel = :channel) " +
+            "AND (" +
+            "   :filterStores = false OR " +
+            "   r.storeId IN :storeIds OR " +
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
+            ") " +
+            "AND (" +
+            "   :filterBrands = false OR " +
+            "   r.brand IN :brands" +
+            ") " +
+            "AND (" +
+            "   :filterCategories = false OR " +
+            "   r.category IN :categories" +
+            ") " +
+            "GROUP BY r.storeId " +
+            "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
+    List<Object[]> findAggregatedByStoreFiltered(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("filterQuarters") boolean filterQuarters,
+            @Param("channel") String channel,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("filterStores") boolean filterStores,
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse,
+            @Param("brands") List<String> brands,
+            @Param("filterBrands") boolean filterBrands,
+            @Param("categories") List<String> categories,
+            @Param("filterCategories") boolean filterCategories
+    );
+
+    /**
+     * 【最終修復版】按品牌聚合銷售數據
+     * 支持全平台/渠道/門店/季度/分類 組合篩選
+     */
+    @Query("SELECT r.brand, " +
+            "COALESCE(SUM(r.totalAmount), 0), " +
+            "COALESCE(SUM(r.quantity), 0) " +
+            "FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years " +
+            "AND (" +
+            "   :filterQuarters = false OR " +
+            "   r.quarter IN :quarters" +
+            ") " +
+            "AND (:channel IS NULL OR r.salesChannel = :channel) " +
+            "AND (" +
+            "   :filterStores = false OR " +
+            "   r.storeId IN :storeIds OR " +
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
+            ") " +
+            "AND (" +
+            "   :filterBrands = false OR " +
+            "   r.brand IN :brands" +
+            ") " +
+            "AND (" +
+            "   :filterCategories = false OR " +
+            "   r.category IN :categories" +
+            ") " +
+            "GROUP BY r.brand " +
+            "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
+    List<Object[]> findAggregatedByBrandFiltered(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("filterQuarters") boolean filterQuarters,
+            @Param("channel") String channel,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("filterStores") boolean filterStores,
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse,
+            @Param("brands") List<String> brands,
+            @Param("filterBrands") boolean filterBrands,
+            @Param("categories") List<String> categories,
+            @Param("filterCategories") boolean filterCategories
+    );
+
+    /**
+     * 【最終修復版】按分類聚合銷售數據
+     * 支持全平台/渠道/門店/季度/品牌 組合篩選
+     */
+    @Query("SELECT r.category, " +
+            "COALESCE(SUM(r.totalAmount), 0), " +
+            "COALESCE(SUM(r.quantity), 0) " +
+            "FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years " +
+            "AND (" +
+            "   :filterQuarters = false OR " +
+            "   r.quarter IN :quarters" +
+            ") " +
+            "AND (:channel IS NULL OR r.salesChannel = :channel) " +
+            "AND (" +
+            "   :filterStores = false OR " +
+            "   r.storeId IN :storeIds OR " +
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
+            ") " +
+            "AND (" +
+            "   :filterBrands = false OR " +
+            "   r.brand IN :brands" +
+            ") " +
+            "AND (" +
+            "   :filterCategories = false OR " +
+            "   r.category IN :categories" +
+            ") " +
+            "GROUP BY r.category " +
+            "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
+    List<Object[]> findAggregatedByCategoryFiltered(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("filterQuarters") boolean filterQuarters,
+            @Param("channel") String channel,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("filterStores") boolean filterStores,
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse,
+            @Param("brands") List<String> brands,
+            @Param("filterBrands") boolean filterBrands,
+            @Param("categories") List<String> categories,
+            @Param("filterCategories") boolean filterCategories
+    );
+
 }
