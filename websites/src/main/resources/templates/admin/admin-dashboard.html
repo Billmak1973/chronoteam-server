@@ -472,6 +472,32 @@
             width: 300px;
             height: 300px;
         }
+
+        .data-table {
+            table-layout: fixed;
+            /* 嚴格按照百分比分配寬度 */
+            width: 100%;
+            border-collapse: collapse;
+            /* 確保邊框對齊 */
+        }
+
+        .data-table th,
+        .data-table td {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            /* 預設不換行，保持整齊 */
+            padding: 12px 8px;
+            /* 增加上下內距，讓垂直置中更明顯 */
+        }
+
+        /* 針對「維度名稱」允許換行，但不破壞對齊 */
+        .data-table td:nth-child(2),
+        .data-table th:nth-child(2) {
+            white-space: normal;
+            word-break: break-word;
+            /* 長單詞或連續字符也能換行 */
+        }
     </style>
 </head>
 
@@ -3127,12 +3153,7 @@
             myChart.setOption(buildRefundOption(data), true);
         }
 
-        /**
-         * 構建退款圖表 option（完整修復版：支持單線、對比及線下細項拆分）
-         */
-        /**
-         * 構建退款圖表 option（智能適配版：支持雙Y軸與單Y軸自動切換）
-         */
+
         function buildRefundOption(data) {
             const chartDom = document.getElementById('refundChartContainer');
             const totalDays = data.dates.length;
@@ -4033,10 +4054,10 @@
                     return null;
                 }
             }
-                // 【優化】非 specific 模式下，不要傳遞 ["all"] 或 ["online"] 這種字符串
+            // 【優化】非 specific 模式下，不要傳遞 ["all"] 或 ["online"] 這種字符串
             // 讓後端根據 storeMode 自行判斷，或者傳遞空數組/null
             else {
-              storeIds = []; // 或者不設置該字段
+                storeIds = []; // 或者不設置該字段
                 //storeIds = [storeMode];
             }
 
@@ -4107,22 +4128,82 @@
             const chartDom = document.getElementById('salesAnalysisChartContainer');
             if (!chartDom) return;
 
-            // ★ 核心修復：先徹底銷毀舊實例（無論它掛在哪），再重新 init
-            // 這樣 echarts 會重新接管被 innerHTML 重置過的容器，不會渲染到幽靈 DOM
+            // ★ 核心修復：先徹底銷毀舊實例，再重新 init
             if (salesChartInstance) {
                 salesChartInstance.dispose();
                 salesChartInstance = null;
             }
             const stale = echarts.getInstanceByDom(chartDom);
-            if (stale) {
-                stale.dispose();
-            }
+            if (stale) stale.dispose();
 
             salesChartInstance = echarts.init(chartDom);
 
             const targetSeries = seriesData.find(s => s.name.includes(metric === 'quantity' ? '數量' : '金額')) || seriesData[0];
             const yAxisName = metric === 'quantity' ? '銷售數量 (件)' : '銷售金額 (HK$)';
 
+            // ==========================================
+            // 【新增】生成詳細數據列表並顯示表格容器
+            // ==========================================
+            const tableContainer = document.getElementById('salesAnalysisTableContainer');
+            const tableBody = document.getElementById('salesAnalysisTableBody');
+
+            if (tableContainer && tableBody && dates && dates.length > 0) {
+                const totalValue = targetSeries.data.reduce((sum, val) => sum + (Number(val) || 0), 0);
+
+                let html = '';
+                dates.forEach((date, index) => {
+                    const value = Number(targetSeries.data[index]) || 0;
+                    const percentage = totalValue > 0 ? ((value / totalValue) * 100).toFixed(2) : '0.00';
+
+                    const displayAmount = metric === 'quantity' ? '-' : ('HK$ ' + new Intl.NumberFormat('zh-HK').format(value));
+                    const displayQty = metric === 'amount' ? '-' : value.toLocaleString('zh-HK');
+
+                    html += `
+                <tr>
+                    <td style="width: 8%; text-align: center; vertical-align: middle;">${index + 1}</td>
+                    <td style="width: 35%; text-align: center; vertical-align: middle; font-weight: 600;">${date}</td>
+                    <td style="width: 17%; text-align: center; vertical-align: middle; color: #6c757d;">${displayQty}</td>
+                    <td style="width: 25%; text-align: center; vertical-align: middle; color: var(--primary); font-weight: 700;">${displayAmount}</td>
+                    <td style="width: 15%; text-align: center; vertical-align: middle;">
+                        <span style="background: #f8f9fa; padding: 4px 10px; border-radius: 4px; font-size: 0.85rem; font-weight: 500;">${percentage}%</span>
+                    </td>
+                </tr>
+            `;
+                });
+
+                tableBody.innerHTML = html;
+                tableContainer.style.display = 'block';
+            } else if (tableContainer) {
+                tableContainer.style.display = 'none';
+            }
+
+            // ==========================================
+            // 【核心升級】動態計算滾動與固定柱寬邏輯
+            // ==========================================
+            const totalDays = dates.length;
+            const containerWidth = chartDom ? chartDom.clientWidth : 1000;
+
+            // 設定每個分組佔用的像素寬度 (數值越小，柱子越窄，一屏顯示越多)
+            // 這裡設為 20px，意味著每根柱子+間距總共只佔 20px
+            const barGroupPx = 20;
+            const reservePx = 110; // 預留 Y 軸標籤和邊距的空間
+
+            // 計算一屏最多能顯示多少個數據點
+            let visibleCount = Math.floor((containerWidth - reservePx) / barGroupPx);
+            // ★ 關鍵修改：最少顯示 5 個，確保即使只有 2 個數據也能觸發滾動條邏輯
+            visibleCount = Math.max(5, Math.min(visibleCount, totalDays));
+
+            // 初始窗口對齊「最近 N 天」（右側）
+            const startValue = Math.max(0, totalDays - visibleCount);
+            const endValue = totalDays - 1;
+
+            // ★ 關鍵修改：強制開啟 needScroll，即使數據少於 visibleCount 也要顯示滾動條
+            // 這樣才能讓 ECharts 使用像素級別的 barGroupPx 計算，而非百分比分配
+            const needScroll = true;
+
+            // ==========================================
+            // ECharts Option 配置
+            // ==========================================
             const option = {
                 tooltip: {
                     trigger: 'axis',
@@ -4130,17 +4211,61 @@
                     formatter: function (params) {
                         let res = params[0].name + '<br/>';
                         params.forEach(item => {
-                            const val = metric === 'quantity' ? item.value + ' 件' : 'HK$ ' + new Intl.NumberFormat('zh-HK').format(item.value);
+                            const val = metric === 'quantity'
+                                ? item.value + ' 件'
+                                : 'HK$ ' + new Intl.NumberFormat('zh-HK').format(item.value);
                             res += item.marker + item.seriesName + ': <strong>' + val + '</strong><br/>';
                         });
                         return res;
                     }
                 },
-                grid: {left: '3%', right: '4%', bottom: '15%', top: '10%', containLabel: true},
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    top: '10%',
+                    bottom: '18%', // ★ 固定底部空間給滑動條
+                    containLabel: true
+                },
+                // ★★ 橫向滾動核心配置 (dataZoom) ★★
+                dataZoom: [
+                    {
+                        type: 'slider',
+                        xAxisIndex: 0,
+                        startValue: startValue,
+                        endValue: endValue,
+                        zoomLock: true,        // ★ 鎖定窗口大小，只能平移不能縮放（保證柱寬固定）
+                        brushSelect: false,
+                        height: 20,
+                        bottom: 10,
+                        handleStyle: {color: '#d4af37', borderColor: '#b8972b'},
+                        moveHandleStyle: {color: '#d4af37'},
+                        fillerColor: 'rgba(212, 175, 55, 0.12)',
+                        borderColor: '#e9ecef',
+                        backgroundColor: 'rgba(248, 249, 250, 0.6)',
+                        textStyle: {color: '#6c757d', fontSize: 10},
+                        labelFormatter: function (val) {return dates[val] || '';},
+                        // ★ 新增：當數據很少時，隱藏滑塊手柄但保留軌道，避免視覺突兀
+                        showDataShadow: false,
+                        handleSize: '80%'
+                    },
+                    {
+                        type: 'inside',
+                        xAxisIndex: 0,
+                        startValue: startValue,
+                        endValue: endValue,
+                        zoomOnMouseWheel: false, // 關閉滾輪縮放
+                        moveOnMouseWheel: true,  // 開啟滾輪橫向平移
+                        moveOnMouseMove: true
+                    }
+                ],
                 xAxis: {
                     type: 'category',
                     data: dates,
-                    axisLabel: {rotate: 45, hideOverlap: true},
+                    axisLabel: {
+                        rotate: 45,
+                        hideOverlap: true,
+                        fontSize: 11
+                    },
                     axisLine: {lineStyle: {color: '#6c757d'}}
                 },
                 yAxis: {
@@ -4154,6 +4279,11 @@
                     name: targetSeries.name,
                     type: 'bar',
                     data: targetSeries.data,
+                    // ★ 固定柱寬參數
+                    barMaxWidth: 16,   // 最大寬度 16px
+                    barMinWidth: 6,    // 最小寬度 6px
+                    // ★ 關鍵修改：單線模式下使用固定像素間距或極小百分比，防止霸佔空間
+                    barCategoryGap: '20%',
                     itemStyle: {
                         color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
                             {offset: 0, color: '#d4af37'},
@@ -4165,7 +4295,9 @@
                         show: true,
                         position: 'top',
                         formatter: function (params) {
-                            return metric === 'quantity' ? params.value : ('HK$ ' + new Intl.NumberFormat('zh-HK', {notation: "compact"}).format(params.value));
+                            return metric === 'quantity'
+                                ? params.value
+                                : ('HK$ ' + new Intl.NumberFormat('zh-HK', {notation: "compact"}).format(params.value));
                         }
                     }
                 }]
@@ -4641,23 +4773,55 @@
         });
 
         /**
-         * 【核心修改】切換篩選器與產品預覽區的顯示狀態
+         * 【核心修改】切換篩選器與產品預覽區的顯示狀態 + 互斥清空邏輯
          * @param {boolean} showAdvanced - true: 顯示進階篩選 | false: 隱藏篩選並顯示產品預覽
          */
         async function toggleSaFilters(showAdvanced) {
             const advancedSection = document.getElementById('saAdvancedFilterSection');
             const productPreviewSection = document.getElementById('saProductPreviewSection');
 
+            // 獲取相關的 Select 元素
+            const brandSelect = document.getElementById('saBrandSelect');
+            const categorySelect = document.getElementById('saCategorySelect');
+            const productNameSelect = document.getElementById('saProductNameSelect');
+
             if (showAdvanced) {
+                // ==========================================
+                // 1. 切換到「展開進階篩選」模式
+                // ==========================================
                 if (advancedSection) advancedSection.style.display = 'block';
                 if (productPreviewSection) productPreviewSection.style.display = 'none';
+
+                // 【互斥清空】清空「產品名稱」的所有選中項
+                if (productNameSelect) {
+                    Array.from(productNameSelect.options).forEach(opt => opt.selected = false);
+                    // 觸發 change 事件以更新預覽區文字
+                    productNameSelect.dispatchEvent(new Event('change', {bubbles: true}));
+                }
+
+                // 重新加載/刷新品牌與分類的可用性（因為切換期間年份或門店可能已變更）
+                await updateFilterOptionsAvailability();
+
             } else {
+                // ==========================================
+                // 2. 切換到「僅查看產品列表」模式
+                // ==========================================
                 if (advancedSection) advancedSection.style.display = 'none';
                 if (productPreviewSection) productPreviewSection.style.display = 'block';
+
+                // 【互斥清空】清空「品牌」和「分類」的所有選中項
+                if (brandSelect) {
+                    Array.from(brandSelect.options).forEach(opt => opt.selected = false);
+                    brandSelect.dispatchEvent(new Event('change', {bubbles: true}));
+                }
+                if (categorySelect) {
+                    Array.from(categorySelect.options).forEach(opt => opt.selected = false);
+                    categorySelect.dispatchEvent(new Event('change', {bubbles: true}));
+                }
+
                 // 【關鍵】等待 select 真正創建完成後，再執行可用性刷新
                 await loadProductNamesFromReport();
             }
-            await updateFilterOptionsAvailability();
         }
 
         /**
