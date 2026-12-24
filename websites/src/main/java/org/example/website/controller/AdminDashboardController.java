@@ -1708,7 +1708,7 @@ public class AdminDashboardController {
             filterQuarterIds = Collections.singletonList(-1); // 佔位符，JPQL 通過 :filterQuarters=false 忽略
         }
 
-        // --- B. 處理品牌與分類篩選 (新增) ---
+        // --- B. 處理品牌與分類篩選 ---
         List<String> rawBrands = request.getBrands();
         List<String> rawCategories = request.getCategories();
 
@@ -1728,6 +1728,27 @@ public class AdminDashboardController {
         if (!filterBrands) filterBrandList = Collections.singletonList("__EMPTY__");
         if (!filterCategories) filterCategoryList = Collections.singletonList("__EMPTY__");
         // -------------------------
+
+        // --- B2. 處理產品名稱篩選 (hide 模式專用，與品牌/分類互斥) ---
+        List<String> rawProductNames = request.getProductNames();
+        List<String> filterProductNameList = (rawProductNames != null && !rawProductNames.contains("__ALL__"))
+                ? rawProductNames.stream().filter(n -> n != null && !n.trim().isEmpty()).collect(Collectors.toList())
+                : Collections.emptyList();
+
+        boolean filterProductNames = !filterProductNameList.isEmpty();
+
+        // 【防呆】佔位符，避免 Hibernate 6 空列表綁定異常
+        if (!filterProductNames) filterProductNameList = Collections.singletonList("__EMPTY__");
+
+        // 【核心互斥規則】只要傳了 productNames，品牌與分類一律強制失效
+        // （不依賴前端誠實，後端數據層兜底）
+        if (filterProductNames) {
+            filterBrands = false;
+            filterCategories = false;
+            filterBrandList = Collections.singletonList("__EMPTY__");
+            filterCategoryList = Collections.singletonList("__EMPTY__");
+        }
+        // ---------------------------------------------------------
 
         // --- C. 處理門店/渠道模式 ---
         String filterChannel = null;// 用於過濾 ONLINE/OFFLINE 渠道
@@ -1786,6 +1807,10 @@ public class AdminDashboardController {
             }
         }
 
+        if (filterProductNames && !List.of("store", "brand", "year", "year-quarter", "category", "product").contains(groupBy)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false,
+                    "message", "「僅查看產品列表」模式目前支持「按門店/品牌/年度/年度-季度/分類/商品」分組統計"));
+        }
         List<String> labels = new ArrayList<>();
         List<BigDecimal> amounts = new ArrayList<>();
         List<Integer> quantities = new ArrayList<>();
@@ -1795,7 +1820,8 @@ public class AdminDashboardController {
                 case "year":
                     List<Object[]> yearResults = quarterlySalesReportRepository.findAggregatedByYearFiltered(
                             request.getYears(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
-                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories,
+                            filterProductNameList, filterProductNames   // ★ 新增 productName 參數
                     );
                     for (Object[] row : yearResults) {
                         labels.add(row[0] + "年");
@@ -1810,7 +1836,8 @@ public class AdminDashboardController {
                     }
                     List<Object[]> quarterResults = quarterlySalesReportRepository.findAggregatedByQuarterFiltered(
                             request.getYears(), request.getQuarters(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
-                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories,
+                            filterProductNameList, filterProductNames   // ★ 新增 productName 參數
                     );
                     for (Object[] row : quarterResults) {
                         labels.add(row[0] + "年 Q" + row[1]);
@@ -1821,8 +1848,10 @@ public class AdminDashboardController {
 
                 case "store":
                     List<Object[]> storeResults = quarterlySalesReportRepository.findAggregatedByStoreFiltered(
-                            request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
-                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                            request.getYears(), filterQuarterIds, filterQuarters, filterChannel,
+                            filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories,
+                            filterProductNameList, filterProductNames
                     );
 
                     // 【核心優化】批量查詢門店名稱，避免 N+1 問題
@@ -1855,7 +1884,8 @@ public class AdminDashboardController {
                 case "brand":
                     List<Object[]> brandResults = quarterlySalesReportRepository.findAggregatedByBrandFiltered(
                             request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
-                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories,
+                            filterProductNameList, filterProductNames
                     );
                     for (Object[] row : brandResults) {
                         String brandName = row[0] != null ? (String) row[0] : "未分類品牌";
@@ -1872,7 +1902,8 @@ public class AdminDashboardController {
                 case "category":
                     List<Object[]> categoryResults = quarterlySalesReportRepository.findAggregatedByCategoryFiltered(
                             request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
-                            filterBrandList, filterBrands, filterCategoryList, filterCategories
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories,
+                            filterProductNameList, filterProductNames
                     );
                     for (Object[] row : categoryResults) {
                         String categoryName = row[0] != null ? (String) row[0] : "未分類";
@@ -1880,6 +1911,24 @@ public class AdminDashboardController {
                         Integer qty = row[2] != null ? ((Number) row[2]).intValue() : 0;
 
                         labels.add(categoryName);
+                        amounts.add(amount);
+                        quantities.add(qty);
+                    }
+                    break;
+
+                // 按商品分組（雙模式：show=品牌+分類過濾 / hide=產品名稱過濾）
+                case "product":
+                    List<Object[]> productResults = quarterlySalesReportRepository.findAggregatedByProductFiltered(
+                            request.getYears(), filterQuarterIds, filterQuarters, filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
+                            filterBrandList, filterBrands, filterCategoryList, filterCategories,
+                            filterProductNameList, filterProductNames
+                    );
+                    for (Object[] row : productResults) {
+                        String productName = row[0] != null ? (String) row[0] : "未命名商品";
+                        BigDecimal amount = row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO;
+                        Integer qty = row[2] != null ? ((Number) row[2]).intValue() : 0;
+
+                        labels.add(productName);
                         amounts.add(amount);
                         quantities.add(qty);
                     }

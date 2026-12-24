@@ -133,11 +133,13 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
     );
 
     /**
-     * 【最終修復版】按年份聚合，支持全平台、純線上、純線下、混合模式
-     * 邏輯說明：
+     * 【擴展版】按年份聚合
      * 1. 通過 filterStores 布林值決定是否啟用門店 ID 過濾，避免 Hibernate 對 List 參數進行 IS NULL 檢查導致類型錯誤。
      * 2. 如果 filterStores 為 false，則忽略 storeIds 列表。
      * 3. 如果 filterStores 為 true，則檢查 r.storeId 是否在列表中，或者 (r.storeId 為 NULL 且我們明確要求包含線上)。
+     * 新增 productName 篩選支持：
+     * 1. :filterProductNames = false → 忽略產品名稱條件（show 模式）
+     * 2. :filterProductNames = true  → r.productName IN :productNames（hide 模式）
      */
     @Query("SELECT r.year, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
@@ -151,12 +153,16 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
             ") " +
             "AND (" +
-            "   :filterBrands = false OR " + // 情況A: 不限制品牌
-            "   r.brand IN :brands" +        // 情況B: 限制指定品牌
+            "   :filterBrands = false OR " +
+            "   r.brand IN :brands" +
             ") " +
             "AND (" +
-            "   :filterCategories = false OR " + // 情況C: 不限制分類
-            "   r.category IN :categories" +     // 情況D: 限制指定分類
+            "   :filterCategories = false OR " +
+            "   r.category IN :categories" +
+            ") " +
+            "AND (" +
+            "   :filterProductNames = false OR " +   // ★ 新增：情況E 不限制產品
+            "   r.productName IN :productNames" +     // ★ 新增：情況F 限制指定產品
             ") " +
             "GROUP BY r.year ORDER BY r.year ASC")
     List<Object[]> findAggregatedByYearFiltered(
@@ -168,13 +174,16 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("brands") List<String> brands,
             @Param("filterBrands") boolean filterBrands,
             @Param("categories") List<String> categories,
-            @Param("filterCategories") boolean filterCategories
+            @Param("filterCategories") boolean filterCategories,
+            @Param("productNames") List<String> productNames,          // ★ 新增
+            @Param("filterProductNames") boolean filterProductNames    // ★ 新增
     );
 
 
     /**
-     * 【最終修復版】按年+季度聚合
+     * 【擴展版】按年+季度聚合
      * 將 :storeIds IS NULL 替換為 :filterStores = false。這解決了 Hibernate 嘗試將 ArrayList 綁定到標量比較運算符時的類型衝突。
+     * 新增 productName 篩選支持
      */
     @Query("SELECT r.year, r.quarter, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
@@ -195,6 +204,10 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "   :filterCategories = false OR " +
             "   r.category IN :categories" +
             ") " +
+            "AND (" +
+            "   :filterProductNames = false OR " +   // ★ 新增：情況E 不限制產品
+            "   r.productName IN :productNames" +     // ★ 新增：情況F 限制指定產品
+            ") " +
             "GROUP BY r.year, r.quarter ORDER BY r.year ASC, r.quarter ASC")
     List<Object[]> findAggregatedByQuarterFiltered(
             @Param("years") List<Integer> years,
@@ -206,16 +219,17 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("brands") List<String> brands,
             @Param("filterBrands") boolean filterBrands,
             @Param("categories") List<String> categories,
-            @Param("filterCategories") boolean filterCategories
+            @Param("filterCategories") boolean filterCategories,
+            @Param("productNames") List<String> productNames,          // ★ 新增
+            @Param("filterProductNames") boolean filterProductNames    // ★ 新增
     );
-
 
     /**
      * 【最終修復版】按門店聚合銷售數據
-     * 邏輯說明：
-     * 1. 通過 filterQuarters 布林值決定是否啟用季度過濾。
-     * 2. 通過 filterStores 布林值決定是否啟用門店 ID 過濾。
-     * 3. 所有 List 參數在 Controller 層已確保非空，避免 Hibernate 綁定異常。
+     * 新增 productName 篩選支持（hide 模式專用）：
+     * 1. :filterProductNames = false → 忽略產品名稱條件（show 模式）
+     * 2. :filterProductNames = true  → r.productName IN :productNames（hide 模式）
+     * 注意：Controller 層已保證 filterProductNames=true 時 brands/categories 必為 false（互斥）
      */
     @Query("SELECT r.storeId, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
@@ -240,6 +254,10 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "   :filterCategories = false OR " +
             "   r.category IN :categories" +
             ") " +
+            "AND (" +
+            "   :filterProductNames = false OR " +   // ★ 新增：情況E 不限制產品
+            "   r.productName IN :productNames" +     // ★ 新增：情況F 限制指定產品
+            ") " +
             "GROUP BY r.storeId " +
             "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
     List<Object[]> findAggregatedByStoreFiltered(
@@ -253,12 +271,16 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("brands") List<String> brands,
             @Param("filterBrands") boolean filterBrands,
             @Param("categories") List<String> categories,
-            @Param("filterCategories") boolean filterCategories
+            @Param("filterCategories") boolean filterCategories,
+            @Param("productNames") List<String> productNames,
+            @Param("filterProductNames") boolean filterProductNames
     );
 
     /**
-     * 【最終修復版】按品牌聚合銷售數據
-     * 支持全平台/渠道/門店/季度/分類 組合篩選
+     * 【擴展版】按品牌聚合銷售數據
+     * 新增 productName 篩選支持：
+     * 1. :filterProductNames = false → 忽略產品名稱條件（show 模式）
+     * 2. :filterProductNames = true  → r.productName IN :productNames（hide 模式）
      */
     @Query("SELECT r.brand, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
@@ -283,6 +305,10 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "   :filterCategories = false OR " +
             "   r.category IN :categories" +
             ") " +
+            "AND (" +
+            "   :filterProductNames = false OR " +   // ★ 新增：情況E 不限制產品
+            "   r.productName IN :productNames" +     // ★ 新增：情況F 限制指定產品
+            ") " +
             "GROUP BY r.brand " +
             "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
     List<Object[]> findAggregatedByBrandFiltered(
@@ -296,12 +322,16 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("brands") List<String> brands,
             @Param("filterBrands") boolean filterBrands,
             @Param("categories") List<String> categories,
-            @Param("filterCategories") boolean filterCategories
+            @Param("filterCategories") boolean filterCategories,
+            @Param("productNames") List<String> productNames,          // ★ 新增
+            @Param("filterProductNames") boolean filterProductNames    // ★ 新增
     );
 
     /**
-     * 【最終修復版】按分類聚合銷售數據
-     * 支持全平台/渠道/門店/季度/品牌 組合篩選
+     * 【擴展版】按分類聚合銷售數據
+     * 新增 productName 篩選支持：
+     * 1. :filterProductNames = false → 忽略產品名稱條件（show 模式）
+     * 2. :filterProductNames = true  → r.productName IN :productNames（hide 模式）
      */
     @Query("SELECT r.category, " +
             "COALESCE(SUM(r.totalAmount), 0), " +
@@ -326,6 +356,10 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             "   :filterCategories = false OR " +
             "   r.category IN :categories" +
             ") " +
+            "AND (" +
+            "   :filterProductNames = false OR " +   // ★ 新增：情況E 不限制產品
+            "   r.productName IN :productNames" +     // ★ 新增：情況F 限制指定產品
+            ") " +
             "GROUP BY r.category " +
             "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
     List<Object[]> findAggregatedByCategoryFiltered(
@@ -339,7 +373,60 @@ public interface QuarterlySalesReportRepository extends JpaRepository<QuarterlyS
             @Param("brands") List<String> brands,
             @Param("filterBrands") boolean filterBrands,
             @Param("categories") List<String> categories,
-            @Param("filterCategories") boolean filterCategories
+            @Param("filterCategories") boolean filterCategories,
+            @Param("productNames") List<String> productNames,
+            @Param("filterProductNames") boolean filterProductNames
+    );
+
+    /**
+     * 【新增】按商品名稱聚合銷售數據
+     * 雙模式支持（開關參數全兼容）：
+     * - show 模式: filterProductNames=false，靠 :filterBrands/:filterCategories 過濾 (brand IN ... AND category IN ...)
+     * - hide 模式: filterProductNames=true，靠 :productNames 精確過濾，品牌/分類已被 Controller 強制失效
+     */
+    @Query("SELECT r.productName, " +
+            "COALESCE(SUM(r.totalAmount), 0), " +
+            "COALESCE(SUM(r.quantity), 0) " +
+            "FROM QuarterlySalesReport r " +
+            "WHERE r.year IN :years " +
+            "AND (" +
+            "   :filterQuarters = false OR " +
+            "   r.quarter IN :quarters" +
+            ") " +
+            "AND (:channel IS NULL OR r.salesChannel = :channel) " +
+            "AND (" +
+            "   :filterStores = false OR " +
+            "   r.storeId IN :storeIds OR " +
+            "   (:includeOnlineWarehouse = true AND r.storeId IS NULL)" +
+            ") " +
+            "AND (" +
+            "   :filterBrands = false OR " +
+            "   r.brand IN :brands" +
+            ") " +
+            "AND (" +
+            "   :filterCategories = false OR " +
+            "   r.category IN :categories" +
+            ") " +
+            "AND (" +
+            "   :filterProductNames = false OR " +   // ★ hide 模式生效
+            "   r.productName IN :productNames" +
+            ") " +
+            "GROUP BY r.productName " +
+            "ORDER BY COALESCE(SUM(r.totalAmount), 0) DESC")
+    List<Object[]> findAggregatedByProductFiltered(
+            @Param("years") List<Integer> years,
+            @Param("quarters") List<Integer> quarters,
+            @Param("filterQuarters") boolean filterQuarters,
+            @Param("channel") String channel,
+            @Param("storeIds") List<Long> storeIds,
+            @Param("filterStores") boolean filterStores,
+            @Param("includeOnlineWarehouse") boolean includeOnlineWarehouse,
+            @Param("brands") List<String> brands,
+            @Param("filterBrands") boolean filterBrands,
+            @Param("categories") List<String> categories,
+            @Param("filterCategories") boolean filterCategories,
+            @Param("productNames") List<String> productNames,
+            @Param("filterProductNames") boolean filterProductNames
     );
 
 }

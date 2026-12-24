@@ -4023,28 +4023,26 @@
          */
         function getSaFilterParams() {
             const mode = document.querySelector('input[name="saTimeMode"]:checked').value;
+            const filterVisibility = document.querySelector('input[name="saFilterVisibility"]:checked')?.value || 'show';
 
-            // 1. 獲取名稱空間下的所有勾選年份
+            // 1. 年份校驗
             const selectedYears = Array.from(document.querySelectorAll('.sa-year-cb:checked')).map(cb => cb.value);
-
-            // 【新增校驗】如果用戶沒選年份，直接攔截
             if (selectedYears.length === 0) {
                 showNotification('❌ 請至少選擇一個統計年份！', true);
                 return null;
             }
 
-            // 2. 獲取季度 (僅當模式為 quarter 時有效)
+            // 2. 季度校驗
             let selectedQuarters = [];
             if (mode === 'quarter') {
                 selectedQuarters = Array.from(document.querySelectorAll('.sa-quarter-cb:checked')).map(cb => cb.value);
-                // 【核心修復】如果選了季度模式但沒勾選任何季度，必須攔截
                 if (selectedQuarters.length === 0) {
                     showNotification('❌ 按季度統計時，請至少選擇一個季度！', true);
                     return null;
                 }
             }
 
-            // 3. 獲取門店
+            // 3. 門店校驗
             const storeMode = document.querySelector('input[name="saStoreMode"]:checked').value;
             let storeIds = [];
             if (storeMode === 'specific') {
@@ -4053,20 +4051,55 @@
                     showNotification('❌ 請至少選擇一家門店！', true);
                     return null;
                 }
-            }
-            // 【優化】非 specific 模式下，不要傳遞 ["all"] 或 ["online"] 這種字符串
-            // 讓後端根據 storeMode 自行判斷，或者傳遞空數組/null
-            else {
-                storeIds = []; // 或者不設置該字段
-                //storeIds = [storeMode];
+            } else {
+                storeIds = [];
             }
 
-            // 4. 獲取其他參數
-            // const brands = Array.from(document.getElementById('saBrandSelect').selectedOptions).map(o => o.value);
-            const brands = Array.from(document.getElementById('saBrandSelect').selectedOptions)
-                .map(o => o.value)
-                .filter(v => v !== '__ALL__' && v !== ''); // 過濾掉特殊標記和空值
-            const categories = Array.from(document.getElementById('saCategorySelect').selectedOptions).map(o => o.value);
+            // ==========================================
+            // 4. 【核心互斥】品牌/分類 vs 產品名稱，二選一
+            // ==========================================
+            let brands = [];
+            let categories = [];
+            let productNames = [];
+
+            if (filterVisibility === 'show') {
+                // 展開進階篩選：只傳品牌+分類，productNames 恆為空
+                brands = Array.from(document.getElementById('saBrandSelect').selectedOptions)
+                    .map(o => o.value).filter(v => v !== '__ALL__' && v !== '');
+                categories = Array.from(document.getElementById('saCategorySelect').selectedOptions)
+                    .map(o => o.value).filter(v => v !== '__ALL__' && v !== '');
+            } else {
+                // 僅查看產品列表模式
+                const productNameSelect = document.getElementById('saProductNameSelect');
+                // 【關鍵】先取「原始選中值」，不要急著過濾掉 __ALL__
+                const rawSelected = productNameSelect
+                    ? Array.from(productNameSelect.selectedOptions).map(o => o.value)
+                    : [];
+
+                if (rawSelected.includes('__ALL__')) {
+                    // 情況 A：明確勾了「全部產品」→ 視為不限制，傳空數組，【放行】
+                    productNames = [];
+                } else {
+                    // 情況 B：沒勾「全部產品」，收集具體產品
+                    productNames = rawSelected.filter(v => v !== '' && v !== '__ALL__');
+                    // 情況 C：既沒勾全部、也沒勾具體 → 才是真正要攔截的
+                    if (productNames.length === 0) {
+                        showNotification('❌ 請選擇具體產品，或勾選「全部產品」！', true);
+                        return null;
+                    }
+                }
+
+                // 分組維度校驗（保留原樣）
+                const groupByCheck = document.getElementById('saGroupBy').value;
+                if (groupByCheck !== 'store' && groupByCheck !== 'brand' && groupByCheck !== 'year'
+                    && groupByCheck !== 'year-quarter' && groupByCheck !== 'category'
+                    && groupByCheck !== 'product') {   // ★ 新增
+                    showNotification('⚠️ 「僅查看產品列表」模式目前僅支持「按門店/品牌/年度/年度-季度/分類/商品」分組統計', true);
+                    return null;
+                }
+            }
+
+            // 5. 其他參數
             const metric = document.getElementById('saMetric').value;
             const groupBy = document.getElementById('saGroupBy').value;
             const sortOrder = document.querySelector('input[name="saSortOrder"]:checked').value;
@@ -4077,14 +4110,14 @@
                 quarters: selectedQuarters,
                 storeMode: storeMode,
                 storeIds: storeIds,
-                brands: brands,
-                categories: categories,
+                brands: brands,           // hide 模式下恆為 []
+                categories: categories,   // hide 模式下恆為 []
+                productNames: productNames, // show 模式下恆為 []
                 metric: metric,
                 groupBy: groupBy,
                 sortOrder: sortOrder
             };
         }
-
 
         async function loadSalesAnalysisChart() {
             const params = getSaFilterParams();
