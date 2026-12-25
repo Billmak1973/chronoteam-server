@@ -32,10 +32,10 @@ public class AnnouncementService {
     public void publishAnnouncement(AnnouncementRequest request,  Long publisherId) {
 
         // ==========================================
-        // 【核心修復 1】在 entity 賦值與 save() 之前完成 targetRole 標準化
+        // 在 entity 賦值與 save() 之前完成 targetRole 標準化
         // 規則（嚴格按你的要求）：
-        //   ✅ 只有勾選「該店鋪全體工作人員」→ 寫 "ALL_STORE_STAFF"
-        //   ❌ 其餘勾選（SALES / APPRAISER / STORE_MANAGER）→ 寫實際角色組合
+        //   只有勾選「該店鋪全體工作人員」→ 寫 "ALL_STORE_STAFF"
+        //   其餘勾選（SALES / APPRAISER / STORE_MANAGER）→ 寫實際角色組合
         // ==========================================
         if (request.getTargetType() == Announcement.TargetAudience.SPECIFIC_STORE) {
             List<String> roles = request.getStoreRoles();
@@ -67,7 +67,7 @@ public class AnnouncementService {
         announcement.setTargetRole(request.getTargetRole());
         announcement.setTargetId(request.getTargetId());
         announcement.setTargetStoreId(request.getTargetStoreId());
-        // 【核心修改】：記錄操作者 ID
+        // 記錄操作者 ID
         if (publisherId != null) {
             announcement.setPublisherId(publisherId);
         }
@@ -87,7 +87,7 @@ public class AnnouncementService {
         } else if (request.getTargetType() == Announcement.TargetAudience.SPECIFIC_STORE) {
             handleSpecificStoreAnnouncement(request, recipients);
         }else if (request.getTargetType() == Announcement.TargetAudience.SPECIFIC_USER) {
-            // 【新增】處理指定單個用戶
+            // 處理指定單個用戶
             handleSpecificUserAnnouncement(request, recipients);
         } else {
             // 其餘選項（例如 SPECIFIC_PRODUCT）：僅保存公告，不執行批量發送
@@ -97,17 +97,32 @@ public class AnnouncementService {
         // 3. 批量構建並保存 AnnouncementReceipt（保持不變）
         if (!recipients.isEmpty()) {
             List<AnnouncementReceipt> receipts = new ArrayList<>();
+            int skippedCount = 0; // 用於記錄跳過的已停用賬戶數量
+
             for (User user : recipients) {
+                // 【核心新增】：如果用戶已停用/註銷 (isDeactivated == true)，則直接跳過，不生成回執
+                if (user.isDeactivated()) {
+                    skippedCount++;
+                    continue;
+                }
+
                 AnnouncementReceipt receipt = new AnnouncementReceipt();
                 receipt.setAnnouncement(announcement);
                 receipt.setUser(user);
                 receipt.setIsRead(false);
                 receipts.add(receipt);
             }
-            announcementReceiptRepository.saveAll(receipts);
-            System.out.println("✅ 成功為 " + receipts.size() + " 位用戶生成了公告回執記錄。");
+
+            // 只有當還有活躍用戶時，才執行批量保存
+            if (!receipts.isEmpty()) {
+                announcementReceiptRepository.saveAll(receipts);
+                System.out.println(" 成功為 " + receipts.size() + " 位活躍用戶生成了公告回執記錄。" +
+                        (skippedCount > 0 ? " (已自動跳過 " + skippedCount + " 個已停用/註銷賬戶)" : ""));
+            } else {
+                System.out.println(" 所有符合條件的接收者均已停用，僅保存了公告記錄，未發送給任何人。");
+            }
         } else {
-            System.out.println("⚠️ 未找到符合條件的接收者，僅保存了公告記錄。");
+            System.out.println(" 未找到符合條件的接收者，僅保存了公告記錄。");
         }
     }
 
@@ -118,16 +133,16 @@ public class AnnouncementService {
         String targetRole = request.getTargetRole();
 
         if (targetRole == null || targetRole.isEmpty()) {
-            System.out.println("⚠️ 未指定目標角色，跳過發送");
+            System.out.println(" 未指定目標角色，跳過發送");
             return;
         }
 
         try {
             User.Role role = User.Role.valueOf(targetRole.toUpperCase());
             recipients.addAll(userRepository.findByRole(role));
-            System.out.println("📢 為角色 " + targetRole + " 找到 " + recipients.size() + " 位用戶");
+            System.out.println(" 為角色 " + targetRole + " 找到 " + recipients.size() + " 位用戶");
         } catch (IllegalArgumentException e) {
-            System.out.println("❌ 無效的角色名稱: " + targetRole);
+            System.out.println(" 無效的角色名稱: " + targetRole);
         }
     }
 
@@ -139,7 +154,7 @@ public class AnnouncementService {
         String targetRoleStr = request.getTargetRole(); // 例如 "ALL_STORE_STAFF" 或 "SALES,APPRAISER"
 
         if (storeId == null) {
-            System.out.println("⚠️ 未指定門店 ID，跳過 SPECIFIC_STORE 發送");
+            System.out.println(" 未指定門店 ID，跳過 SPECIFIC_STORE 發送");
             return;
         }
 
@@ -147,7 +162,7 @@ public class AnnouncementService {
         List<Staff> staffList = staffRepository.findByStore_StoreId(storeId);
 
         if (staffList == null || staffList.isEmpty()) {
-            System.out.println("⚠️ 門店 " + storeId + " 下沒有找到任何員工記錄");
+            System.out.println("️ 門店 " + storeId + " 下沒有找到任何員工記錄");
             return;
         }
 
@@ -175,7 +190,7 @@ public class AnnouncementService {
             }
         }
 
-        System.out.println("🏪 門店 " + storeId + " 共篩選出 " + matchedCount + " 位符合資格的員工，已加入發送名單 (目標角色: " + targetRoleStr + ")");
+        System.out.println(" 門店 " + storeId + " 共篩選出 " + matchedCount + " 位符合資格的員工，已加入發送名單 (目標角色: " + targetRoleStr + ")");
     }
 
     /**
@@ -185,7 +200,7 @@ public class AnnouncementService {
         Long targetId = request.getTargetId();
 
         if (targetId == null) {
-            System.out.println("⚠️ 未指定目標用戶 ID，跳過 SPECIFIC_USER 發送");
+            System.out.println(" 未指定目標用戶 ID，跳過 SPECIFIC_USER 發送");
             return;
         }
 

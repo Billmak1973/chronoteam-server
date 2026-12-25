@@ -61,7 +61,6 @@ public class AdminAnnouncementController {
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate createSpecific,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate createStart,
             @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd") LocalDate createEnd,
-            // 【新增】接收變更狀態與操作者參數
             @RequestParam(required = false) String modified,     // yes / no / ""
             @RequestParam(required = false) String operatorName, // 精準用戶名
             PushBuilder pushBuilder) {
@@ -217,7 +216,6 @@ public class AdminAnnouncementController {
         }
     }
 
-    // 提供一個極簡的 API 供前端 JS 調用，直接返回 Entity 列表 (無需新建 DTO)
     @GetMapping("/api/stores/active")
     @ResponseBody
     public List<OfflineStore> getActiveStores() {
@@ -262,6 +260,8 @@ public class AdminAnnouncementController {
             m.put("username", u.getUsername());
             m.put("name", u.getName());
             m.put("phone", u.getPhone());
+            // 返回賬戶是否已註銷的狀態
+            m.put("isDeactivated", u.isDeactivated());
             return m;
         }).collect(Collectors.toList());
 

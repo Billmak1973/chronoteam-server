@@ -1,7 +1,7 @@
 // ==========================================
 // 1. 全局類型宣告 (讓 TS 認識 Thymeleaf 注入的變量與全局函數)
 // ==========================================
-//npx esbuild src/common.ts --bundle --format=iife --global-name=ChronoTeamApp --outfile=../src/main/resources/static/js/common.js
+//npx esbuild common.ts --bundle --format=iife --global-name=ChronoTeamApp --outfile=../src/main/resources/static/js/common.js
 declare global {
     interface Window {
         isLoggedIn: boolean;
@@ -128,6 +128,9 @@ interface AuthModule {
     performLogout: () => Promise<void>;
     handleLogout: () => void;
     requireLogin: (url: string, message?: string) => boolean;
+    openDeleteAccountModal: () => void;
+    closeDeleteAccountModal: () => void;
+    confirmDeleteAccount: () => Promise<void>;
 }
 
 interface NotificationModule {
@@ -790,6 +793,64 @@ export const Auth: AuthModule = {
         }
         window.location.href = url;
         return true;
+    },
+
+    openDeleteAccountModal: () => {
+        const modal = document.getElementById('deleteAccountModal');
+        if (modal) {
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            const reasonInput = document.getElementById('deleteAccountReasonInput') as HTMLTextAreaElement;
+            if (reasonInput) reasonInput.value = ''; // 清空上次輸入
+        }
+    },
+
+    closeDeleteAccountModal: () => {
+        const modal = document.getElementById('deleteAccountModal');
+        if (modal) {
+            modal.style.display = 'none';
+            document.body.style.overflow = '';
+        }
+    },
+
+    confirmDeleteAccount: async () => {
+        const reasonInput = document.getElementById('deleteAccountReasonInput') as HTMLTextAreaElement;
+        const reason = reasonInput ? reasonInput.value.trim() : '';
+
+        // 必填校驗
+        if (!reason) {
+            window.showNotification('❌ 註銷賬戶必須填寫原因！', true);
+            reasonInput?.focus();
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/account/deactivate', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    isDeactivated: true,
+                    deactivationReason: reason
+                })
+            });
+
+            const result = await response.json();
+            if (response.ok && result.success) {
+                window.showNotification('✅ 賬號已成功註銷，感謝您曾使用 ChronoTeam！');
+                Auth.closeDeleteAccountModal();
+
+                // 註銷成功後，延遲 1.5 秒強制登出並跳轉首頁
+                setTimeout(async () => {
+                    await fetch('/logout', { method: 'POST' });
+                    window.location.href = '/';
+                }, 1500);
+            } else {
+                window.showNotification('❌ ' + (result.message || '註銷失敗，請稍後重試'), true);
+            }
+        } catch (error) {
+            console.error('註銷賬戶錯誤:', error);
+            window.showNotification('❌ 網絡錯誤，請稍後重試', true);
+        }
     }
 };
 window.Auth = Auth;
@@ -1061,6 +1122,7 @@ document.addEventListener('DOMContentLoaded', () => {
             Auth.closeRegisterModal();
             Auth.closeLoginModal();
             Auth.closeLogoutModal();
+            Auth.closeDeleteAccountModal();
         }
     });
 
@@ -1069,6 +1131,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const logoutModal = document.getElementById('logoutModal');
         if (logoutModal && e.target === logoutModal) {
             Auth.closeLogoutModal();
+        }
+        const deleteAccountModal = document.getElementById('deleteAccountModal');
+        if (deleteAccountModal && e.target === deleteAccountModal) {
+            Auth.closeDeleteAccountModal();
         }
     });
 

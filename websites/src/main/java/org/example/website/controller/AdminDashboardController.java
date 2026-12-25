@@ -1811,9 +1811,15 @@ public class AdminDashboardController {
             return ResponseEntity.badRequest().body(Map.of("success", false,
                     "message", "「僅查看產品列表」模式目前支持「按門店/品牌/年度/年度-季度/分類/商品」分組統計"));
         }
+
+        // ==========================================
+        // 3. 數據收集容器（【新增】退貨指標）
+        // ==========================================
         List<String> labels = new ArrayList<>();
         List<BigDecimal> amounts = new ArrayList<>();
         List<Integer> quantities = new ArrayList<>();
+        List<BigDecimal> refundAmounts = new ArrayList<>();
+        List<Integer> refundQtys = new ArrayList<>();
 
         try {
             switch (groupBy) {
@@ -1821,12 +1827,15 @@ public class AdminDashboardController {
                     List<Object[]> yearResults = quarterlySalesReportRepository.findAggregatedByYearFiltered(
                             request.getYears(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
                             filterBrandList, filterBrands, filterCategoryList, filterCategories,
-                            filterProductNameList, filterProductNames   // ★ 新增 productName 參數
+                            filterProductNameList, filterProductNames
                     );
                     for (Object[] row : yearResults) {
                         labels.add(row[0] + "年");
                         amounts.add(row[1] != null ? (BigDecimal) row[1] : BigDecimal.ZERO);
                         quantities.add(row[2] != null ? ((Number) row[2]).intValue() : 0);
+                        // 【新增】row.length 防禦：Repository 未升級前也不會報錯
+                        refundAmounts.add(row.length > 3 && row[3] != null ? (BigDecimal) row[3] : BigDecimal.ZERO);
+                        refundQtys.add(row.length > 4 && row[4] != null ? ((Number) row[4]).intValue() : 0);
                     }
                     break;
 
@@ -1837,12 +1846,15 @@ public class AdminDashboardController {
                     List<Object[]> quarterResults = quarterlySalesReportRepository.findAggregatedByQuarterFiltered(
                             request.getYears(), request.getQuarters(), filterChannel, filterStoreIds, filterStores, includeOnlineWarehouse,
                             filterBrandList, filterBrands, filterCategoryList, filterCategories,
-                            filterProductNameList, filterProductNames   // ★ 新增 productName 參數
+                            filterProductNameList, filterProductNames
                     );
                     for (Object[] row : quarterResults) {
                         labels.add(row[0] + "年 Q" + row[1]);
                         amounts.add(row[2] != null ? (BigDecimal) row[2] : BigDecimal.ZERO);
                         quantities.add(row[3] != null ? ((Number) row[3]).intValue() : 0);
+                        // 【注意】year-quarter 因為多了 quarter 欄位，索引偏移 +1
+                        refundAmounts.add(row.length > 4 && row[4] != null ? (BigDecimal) row[4] : BigDecimal.ZERO);
+                        refundQtys.add(row.length > 5 && row[5] != null ? ((Number) row[5]).intValue() : 0);
                     }
                     break;
 
@@ -1877,6 +1889,8 @@ public class AdminDashboardController {
                         labels.add(label);
                         amounts.add(amount);
                         quantities.add(qty);
+                        refundAmounts.add(row.length > 3 && row[3] != null ? (BigDecimal) row[3] : BigDecimal.ZERO);
+                        refundQtys.add(row.length > 4 && row[4] != null ? ((Number) row[4]).intValue() : 0);
                     }
                     break;
 
@@ -1895,6 +1909,8 @@ public class AdminDashboardController {
                         labels.add(brandName);
                         amounts.add(amount);
                         quantities.add(qty);
+                        refundAmounts.add(row.length > 3 && row[3] != null ? (BigDecimal) row[3] : BigDecimal.ZERO);
+                        refundQtys.add(row.length > 4 && row[4] != null ? ((Number) row[4]).intValue() : 0);
                     }
                     break;
 
@@ -1913,6 +1929,8 @@ public class AdminDashboardController {
                         labels.add(categoryName);
                         amounts.add(amount);
                         quantities.add(qty);
+                        refundAmounts.add(row.length > 3 && row[3] != null ? (BigDecimal) row[3] : BigDecimal.ZERO);
+                        refundQtys.add(row.length > 4 && row[4] != null ? ((Number) row[4]).intValue() : 0);
                     }
                     break;
 
@@ -1931,6 +1949,8 @@ public class AdminDashboardController {
                         labels.add(productName);
                         amounts.add(amount);
                         quantities.add(qty);
+                        refundAmounts.add(row.length > 3 && row[3] != null ? (BigDecimal) row[3] : BigDecimal.ZERO);
+                        refundQtys.add(row.length > 4 && row[4] != null ? ((Number) row[4]).intValue() : 0);
                     }
                     break;
 
@@ -1938,20 +1958,70 @@ public class AdminDashboardController {
                     return ResponseEntity.badRequest().body(Map.of("success", false, "message", "暫不支持的分組維度: " + groupBy));
             }
 
-            // 3. 處理排序
-            if ("desc".equals(request.getSortOrder())) {
-                Collections.reverse(labels);
-                Collections.reverse(amounts);
-                Collections.reverse(quantities);
+            // ==========================================
+            // 4. 處理排序（【升級】支援四種排序依據）
+            // ==========================================
+            String metric = request.getMetric();
+            String effectiveSortBasis = "amount";
+            if ("both".equals(metric) || "all".equals(metric)) {
+                String sb = request.getSortBasis();
+                if ("all".equals(metric) && List.of("refundAmount", "refundQuantity").contains(sb)) {
+                    effectiveSortBasis = sb;   // 退貨排序僅在 all 模式合法
+                } else if ("quantity".equals(sb)) {
+                    effectiveSortBasis = "quantity";
+                }
+            } else if ("quantity".equals(metric)) {
+                effectiveSortBasis = "quantity";
             }
 
-            // 4. 構建響應
+            Integer[] idx = new Integer[labels.size()];
+            for (int i = 0; i < idx.length; i++) idx[i] = i;
+
+            Comparator<Integer> cmp;
+            switch (effectiveSortBasis) {
+                case "quantity":       cmp = Comparator.comparingInt(quantities::get); break;
+                case "refundAmount":   cmp = Comparator.comparing(refundAmounts::get); break;
+                case "refundQuantity": cmp = Comparator.comparingInt(refundQtys::get); break;
+                default:               cmp = Comparator.comparing(amounts::get);
+            }
+            Arrays.sort(idx, "asc".equals(request.getSortOrder()) ? cmp : cmp.reversed());
+
+            List<String> sortedLabels = new ArrayList<>();
+            List<BigDecimal> sortedAmounts = new ArrayList<>();
+            List<Integer> sortedQuantities = new ArrayList<>();
+            List<BigDecimal> sortedRefundAmounts = new ArrayList<>();
+            List<Integer> sortedRefundQtys = new ArrayList<>();
+            for (int i : idx) {
+                sortedLabels.add(labels.get(i));
+                sortedAmounts.add(amounts.get(i));
+                sortedQuantities.add(quantities.get(i));
+                sortedRefundAmounts.add(refundAmounts.get(i));
+                sortedRefundQtys.add(refundQtys.get(i));
+            }
+            labels = sortedLabels;
+            amounts = sortedAmounts;
+            quantities = sortedQuantities;
+            refundAmounts = sortedRefundAmounts;
+            refundQtys = sortedRefundQtys;
+
+            // ==========================================
+            // 5. 構建響應（【升級】支援 1 / 2 / 4 條 series）
+            // ==========================================
             List<Map<String, Object>> series = new ArrayList<>();
-            Map<String, Object> dataSeries = new HashMap<>();
-            String seriesName = "quantity".equals(request.getMetric()) ? "銷售數量 (件)" : "銷售金額 (HK$)";
-            dataSeries.put("name", seriesName);
-            dataSeries.put("data", "quantity".equals(request.getMetric()) ? quantities : amounts);
-            series.add(dataSeries);
+            if ("all".equals(request.getMetric())) {
+                // 四條 series：金柱、紅柱、青線、紫虛線
+                series.add(Map.of("name", "銷售金額 (HK$)", "data", amounts));
+                series.add(Map.of("name", "退貨金額 (HK$)", "data", refundAmounts));
+                series.add(Map.of("name", "銷售數量 (件)", "data", quantities));
+                series.add(Map.of("name", "退貨數量 (件)", "data", refundQtys));
+            } else if ("both".equals(request.getMetric())) {
+                series.add(Map.of("name", "銷售金額 (HK$)", "data", amounts));
+                series.add(Map.of("name", "銷售數量 (件)", "data", quantities));
+            } else {
+                boolean isQty = "quantity".equals(request.getMetric());
+                series.add(Map.of("name", isQty ? "銷售數量 (件)" : "銷售金額 (HK$)",
+                        "data", isQty ? quantities : amounts));
+            }
 
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);

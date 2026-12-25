@@ -1435,6 +1435,8 @@
                                         style="padding: 0.5rem; font-size: 0.9rem;">
                                         <option value="amount">💰 銷售金額 (Total Amount)</option>
                                         <option value="quantity">📦 銷售數量 (Quantity)</option>
+                                        <option value="both">💰📦 金額 + 數量 組合</option>
+                                        <option value="all">💰📦↩️ 金額+數量+退貨金額+退貨數量</option>
                                     </select>
                                 </div>
 
@@ -1483,6 +1485,42 @@
                             </div>
                         </div>
 
+                        <!-- ========================================== -->
+                        <!-- 【新增】組合模式專用：排序依據切換欄 (僅 metric=both 時顯示) -->
+                        <!-- ========================================== -->
+                        <div id="saSortBasisBar" style="display: none; align-items: center; gap: 1.2rem; margin-bottom: 1rem; padding: 0.8rem 1.2rem;
+            background: linear-gradient(135deg, #fffdf5 0%, #fff9e6 100%);
+            border: 1px solid rgba(212, 175, 55, 0.35); border-radius: 10px; box-shadow: var(--card-shadow);">
+                            <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary);">
+                                <i class="fas fa-sort" style="color: var(--gold); margin-right: 0.3rem;"></i>組合模式 ·
+                                排序依據：
+                            </span>
+                            <label
+                                style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.9rem;">
+                                <input type="radio" name="saSortBasis" value="amount" checked
+                                    onchange="handleSortBasisChange()" style="accent-color: var(--gold);"> 💰 金額排序
+                            </label>
+                            <label
+                                style="display: flex; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.9rem;">
+                                <input type="radio" name="saSortBasis" value="quantity"
+                                    onchange="handleSortBasisChange()" style="accent-color: var(--gold);"> 📦 數量排序
+                            </label>
+                            <!-- 退貨排序選項：僅四指標組合模式可見 -->
+                            <label class="sa-refund-basis"
+                                style="display: none; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.9rem;">
+                                <input type="radio" name="saSortBasis" value="refundAmount"
+                                    onchange="handleSortBasisChange()" style="accent-color: #dc3545;"> ↩️ 退貨金額排序
+                            </label>
+                            <label class="sa-refund-basis"
+                                style="display: none; align-items: center; gap: 0.4rem; cursor: pointer; font-size: 0.9rem;">
+                                <input type="radio" name="saSortBasis" value="refundQuantity"
+                                    onchange="handleSortBasisChange()" style="accent-color: #dc3545;"> 🔁 退貨數量排序
+                            </label>
+                            <small style="color: #6c757d; font-size: 0.75rem;">
+                                <i class="fas fa-info-circle"></i> 切換後自動重新生成圖表
+                            </small>
+                        </div>
+
                         <!-- B. 數據可視化區 -->
                         <div id="salesAnalysisChartContainer"
                             style="width: 100%; height: 500px; background: #f8f9fa; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--gray); border: 2px dashed #e9ecef;">
@@ -1505,7 +1543,9 @@
                                         <th>維度名稱</th>
                                         <th>銷售數量</th>
                                         <th>銷售金額 (HK$)</th>
-                                        <th>佔比 (%)</th>
+                                        <th id="thRefundQty" style="display: none;">退貨數量</th>
+                                        <th id="thRefundAmount" style="display: none;">退貨金額 (HK$)</th>
+                                        <th>銷售金額佔比 (%)</th>
                                     </tr>
                                 </thead>
                                 <tbody id="salesAnalysisTableBody">
@@ -2083,7 +2123,9 @@
     <script src="/js/common.js"></script>
     <script src="/js/admin.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
-
+    <!-- Excel 導出依賴 -->
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
     <!-- ==================== 專屬 JS 邏輯 ==================== -->
     <script>
         // ==========================================
@@ -4101,6 +4143,10 @@
 
             // 5. 其他參數
             const metric = document.getElementById('saMetric').value;
+            let sortBasis = null;
+            if (metric === 'both' || metric === 'all') {   // ★ 擴展判斷條件
+                sortBasis = document.querySelector('input[name="saSortBasis"]:checked')?.value || 'amount';
+            }
             const groupBy = document.getElementById('saGroupBy').value;
             const sortOrder = document.querySelector('input[name="saSortOrder"]:checked').value;
 
@@ -4110,10 +4156,11 @@
                 quarters: selectedQuarters,
                 storeMode: storeMode,
                 storeIds: storeIds,
-                brands: brands,           // hide 模式下恆為 []
-                categories: categories,   // hide 模式下恆為 []
-                productNames: productNames, // show 模式下恆為 []
+                brands: brands,
+                categories: categories,
+                productNames: productNames,
                 metric: metric,
+                sortBasis: sortBasis,
                 groupBy: groupBy,
                 sortOrder: sortOrder
             };
@@ -4144,6 +4191,8 @@
                 const data = await res.json();
 
                 if (data.success) {
+                    //緩存本次數據 + 篩選參數，供 exportToExcel 使用
+                    lastSalesAnalysisResult = {dates: data.dates, series: data.series, params: params};
                     renderEcharts(data.dates, data.series, params.metric);
                 } else {
                     container.innerHTML = `<p style="color:#dc3545; text-align:center;">❌ ${data.message || '查詢失敗'}</p>`;
@@ -4156,12 +4205,20 @@
 
         // 用一個全局變量管理實例，順便解決 resize 重複綁定的內存洩漏
         let salesChartInstance = null;
-
+        // 全局緩存：最近一次生成的圖表數據與篩選參數
+        let lastSalesAnalysisResult = null;
+        /**
+         * 【最終完整版】渲染銷售分析 ECharts 圖表
+         * 支援三種模式：
+         * 1. 單指標 (amount / quantity)：單柱圖
+         * 2. both (金額+數量)：雙柱圖 + 雙 Y 軸
+         * 3. all (金額+數量+退貨金額+退貨數量)：雙柱 + 雙折線 + 雙 Y 軸
+         */
         function renderEcharts(dates, seriesData, metric) {
             const chartDom = document.getElementById('salesAnalysisChartContainer');
             if (!chartDom) return;
 
-            // ★ 核心修復：先徹底銷毀舊實例，再重新 init
+            // ★ 核心修復：先徹底銷毀舊實例，再重新 init，避免幽靈 DOM
             if (salesChartInstance) {
                 salesChartInstance.dispose();
                 salesChartInstance = null;
@@ -4171,39 +4228,79 @@
 
             salesChartInstance = echarts.init(chartDom);
 
-            const targetSeries = seriesData.find(s => s.name.includes(metric === 'quantity' ? '數量' : '金額')) || seriesData[0];
+            // ==========================================
+            // 1. 模式判斷與數據提取
+            // ==========================================
+            const isAll = (metric === 'all');
+            const isBoth = (metric === 'both');
+            const isCombo = isAll || isBoth;
+
+            // ★ 注意：使用「銷售數量」而非「數量」匹配，避免誤抓「退貨數量」
+            const amountSeries = seriesData.find(s => s.name.includes('銷售金額')) || seriesData[0];
+            const qtySeries = seriesData.find(s => s.name.includes('銷售數量'));
+            const refundAmtSeries = seriesData.find(s => s.name.includes('退貨金額'));
+            const refundQtySeries = seriesData.find(s => s.name.includes('退貨數量'));
+
+            const targetSeries = isCombo ? amountSeries
+                : (seriesData.find(s => s.name.includes(metric === 'quantity' ? '銷售數量' : '銷售金額')) || seriesData[0]);
             const yAxisName = metric === 'quantity' ? '銷售數量 (件)' : '銷售金額 (HK$)';
 
             // ==========================================
-            // 【新增】生成詳細數據列表並顯示表格容器
+            // 2. 表格渲染（all 模式動態顯示退貨列）
             // ==========================================
             const tableContainer = document.getElementById('salesAnalysisTableContainer');
             const tableBody = document.getElementById('salesAnalysisTableBody');
+            const thRq = document.getElementById('thRefundQty');
+            const thRa = document.getElementById('thRefundAmount');
+
+            // 控制表頭退貨列的顯隱
+            if (thRq) thRq.style.display = isAll ? 'table-cell' : 'none';
+            if (thRa) thRa.style.display = isAll ? 'table-cell' : 'none';
 
             if (tableContainer && tableBody && dates && dates.length > 0) {
-                const totalValue = targetSeries.data.reduce((sum, val) => sum + (Number(val) || 0), 0);
+                // 佔比計算以「銷售金額」為基準
+                const totalValue = amountSeries
+                    ? amountSeries.data.reduce((sum, val) => sum + (Number(val) || 0), 0) : 0;
 
                 let html = '';
                 dates.forEach((date, index) => {
-                    const value = Number(targetSeries.data[index]) || 0;
-                    const percentage = totalValue > 0 ? ((value / totalValue) * 100).toFixed(2) : '0.00';
+                    const amtVal = amountSeries ? (Number(amountSeries.data[index]) || 0) : 0;
+                    const qtyVal = qtySeries ? (Number(qtySeries.data[index]) || 0) : 0;
+                    const rAmtVal = refundAmtSeries ? (Number(refundAmtSeries.data[index]) || 0) : 0;
+                    const rQtyVal = refundQtySeries ? (Number(refundQtySeries.data[index]) || 0) : 0;
+                    const percentage = totalValue > 0 ? ((amtVal / totalValue) * 100).toFixed(2) : '0.00';
 
-                    const displayAmount = metric === 'quantity' ? '-' : ('HK$ ' + new Intl.NumberFormat('zh-HK').format(value));
-                    const displayQty = metric === 'amount' ? '-' : value.toLocaleString('zh-HK');
+                    let displayAmount, displayQty, refundCells = '';
+
+                    if (isAll) {
+                        displayAmount = 'HK$ ' + new Intl.NumberFormat('zh-HK').format(amtVal);
+                        displayQty = qtyVal.toLocaleString('zh-HK');
+                        refundCells = `
+                    <td style="text-align: center; vertical-align: middle; color: #dc3545;">${rQtyVal.toLocaleString('zh-HK')}</td>
+                    <td style="text-align: center; vertical-align: middle; color: #dc3545; font-weight: 600;">HK$ ${new Intl.NumberFormat('zh-HK').format(rAmtVal)}</td>`;
+                    } else if (isBoth) {
+                        displayAmount = 'HK$ ' + new Intl.NumberFormat('zh-HK').format(amtVal);
+                        displayQty = qtyVal.toLocaleString('zh-HK');
+                    } else if (metric === 'quantity') {
+                        displayAmount = '-';
+                        displayQty = (Number(targetSeries.data[index]) || 0).toLocaleString('zh-HK');
+                    } else {
+                        displayAmount = 'HK$ ' + new Intl.NumberFormat('zh-HK').format(amtVal);
+                        displayQty = '-';
+                    }
 
                     html += `
                 <tr>
                     <td style="width: 8%; text-align: center; vertical-align: middle;">${index + 1}</td>
-                    <td style="width: 35%; text-align: center; vertical-align: middle; font-weight: 600;">${date}</td>
-                    <td style="width: 17%; text-align: center; vertical-align: middle; color: #6c757d;">${displayQty}</td>
-                    <td style="width: 25%; text-align: center; vertical-align: middle; color: var(--primary); font-weight: 700;">${displayAmount}</td>
+                    <td style="width: ${isAll ? '22%' : '35%'}; text-align: center; vertical-align: middle; font-weight: 600;">${date}</td>
+                    <td style="width: ${isAll ? '12%' : '17%'}; text-align: center; vertical-align: middle; color: #6c757d;">${displayQty}</td>
+                    <td style="width: ${isAll ? '18%' : '25%'}; text-align: center; vertical-align: middle; color: var(--primary); font-weight: 700;">${displayAmount}</td>
+                    ${refundCells}
                     <td style="width: 15%; text-align: center; vertical-align: middle;">
                         <span style="background: #f8f9fa; padding: 4px 10px; border-radius: 4px; font-size: 0.85rem; font-weight: 500;">${percentage}%</span>
                     </td>
-                </tr>
-            `;
+                </tr>`;
                 });
-
                 tableBody.innerHTML = html;
                 tableContainer.style.display = 'block';
             } else if (tableContainer) {
@@ -4211,32 +4308,117 @@
             }
 
             // ==========================================
-            // 【核心升級】動態計算滾動與固定柱寬邏輯
+            // 3. 滾動與柱寬計算（all 模式每組 4 個圖形元，佔寬更大）
             // ==========================================
             const totalDays = dates.length;
-            const containerWidth = chartDom ? chartDom.clientWidth : 1000;
-
-            // 設定每個分組佔用的像素寬度 (數值越小，柱子越窄，一屏顯示越多)
-            // 這裡設為 20px，意味著每根柱子+間距總共只佔 20px
-            const barGroupPx = 20;
+            const containerWidth = chartDom.clientWidth || 1000;
+            const barGroupPx = isAll ? 48 : (isBoth ? 36 : 20);
             const reservePx = 110; // 預留 Y 軸標籤和邊距的空間
 
-            // 計算一屏最多能顯示多少個數據點
             let visibleCount = Math.floor((containerWidth - reservePx) / barGroupPx);
-            // ★ 關鍵修改：最少顯示 5 個，確保即使只有 2 個數據也能觸發滾動條邏輯
             visibleCount = Math.max(5, Math.min(visibleCount, totalDays));
 
-            // 初始窗口對齊「最近 N 天」（右側）
             const startValue = Math.max(0, totalDays - visibleCount);
             const endValue = totalDays - 1;
-
-            // ★ 關鍵修改：強制開啟 needScroll，即使數據少於 visibleCount 也要顯示滾動條
-            // 這樣才能讓 ECharts 使用像素級別的 barGroupPx 計算，而非百分比分配
             const needScroll = true;
 
             // ==========================================
-            // ECharts Option 配置
+            // 4. Series 動態生成
             // ==========================================
+            const fmtAmt = v => 'HK$ ' + new Intl.NumberFormat('zh-HK', {notation: 'compact'}).format(v);
+            const seriesArr = [];
+
+            if (isAll) {
+                // 1️⃣ 銷售金額 → 柱（左軸，金色）
+                seriesArr.push({
+                    name: '銷售金額 (HK$)', type: 'bar', yAxisIndex: 0,
+                    data: (amountSeries?.data || []).map(Number),
+                    barMaxWidth: 14, barMinWidth: 5, barGap: '15%', barCategoryGap: '35%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: '#d4af37'}, {offset: 1, color: '#b8972b'}]),
+                        borderRadius: [4, 4, 0, 0]
+                    },
+                    label: {show: true, position: 'top', fontSize: 9, color: '#b8972b', formatter: p => fmtAmt(p.value)}
+                });
+                // 2️⃣ 退貨金額 → 柱（左軸，紅色）
+                seriesArr.push({
+                    name: '退貨金額 (HK$)', type: 'bar', yAxisIndex: 0,
+                    data: (refundAmtSeries?.data || []).map(Number),
+                    barMaxWidth: 14, barMinWidth: 5, barGap: '15%', barCategoryGap: '35%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: '#dc3545'}, {offset: 1, color: '#a71d2a'}]),
+                        borderRadius: [4, 4, 0, 0]
+                    },
+                    label: {show: true, position: 'top', fontSize: 9, color: '#dc3545', formatter: p => (p.value > 0 ? fmtAmt(p.value) : '')}
+                });
+                // 3️⃣ 銷售數量 → 折線（右軸，青色）
+                seriesArr.push({
+                    name: '銷售數量 (件)', type: 'line', yAxisIndex: 1, smooth: true,
+                    data: (qtySeries?.data || []).map(Number),
+                    symbol: 'circle', symbolSize: 7,
+                    itemStyle: {color: '#17a2b8'}, lineStyle: {width: 3, color: '#17a2b8'},
+                    label: {show: true, position: 'top', fontSize: 9, color: '#138496', formatter: p => p.value}
+                });
+                // 4️⃣ 退貨數量 → 虛線（右軸，紫色）
+                seriesArr.push({
+                    name: '退貨數量 (件)', type: 'line', yAxisIndex: 1, smooth: true,
+                    data: (refundQtySeries?.data || []).map(Number),
+                    symbol: 'triangle', symbolSize: 7,
+                    itemStyle: {color: '#6f42c1'}, lineStyle: {width: 2, color: '#6f42c1', type: 'dashed'},
+                    label: {show: true, position: 'bottom', fontSize: 9, color: '#6f42c1', formatter: p => (p.value > 0 ? p.value : '')}
+                });
+            } else if (isBoth) {
+                // 金額柱（左軸，金色）
+                seriesArr.push({
+                    name: '銷售金額 (HK$)', type: 'bar', yAxisIndex: 0,
+                    data: (amountSeries?.data || []).map(Number),
+                    barMaxWidth: 16, barMinWidth: 6, barGap: '20%', barCategoryGap: '30%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: '#d4af37'}, {offset: 1, color: '#b8972b'}]),
+                        borderRadius: [4, 4, 0, 0]
+                    },
+                    label: {show: true, position: 'top', fontSize: 10, color: '#b8972b', formatter: p => fmtAmt(p.value)}
+                });
+                // 數量柱（右軸，青色）
+                seriesArr.push({
+                    name: '銷售數量 (件)', type: 'bar', yAxisIndex: 1,
+                    data: (qtySeries?.data || []).map(Number),
+                    barMaxWidth: 16, barMinWidth: 6, barGap: '20%', barCategoryGap: '30%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: '#17a2b8'}, {offset: 1, color: '#138496'}]),
+                        borderRadius: [4, 4, 0, 0]
+                    },
+                    label: {show: true, position: 'top', fontSize: 10, color: '#138496', formatter: p => p.value}
+                });
+            } else {
+                // 單指標模式：保持原有邏輯
+                seriesArr.push({
+                    name: targetSeries.name, type: 'bar', yAxisIndex: 0,
+                    data: targetSeries.data,
+                    barMaxWidth: 16, barMinWidth: 6, barCategoryGap: '20%',
+                    itemStyle: {
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            {offset: 0, color: '#d4af37'}, {offset: 1, color: '#b8972b'}]),
+                        borderRadius: [4, 4, 0, 0]
+                    },
+                    label: {
+                        show: true, position: 'top',
+                        formatter: p => metric === 'quantity' ? p.value : fmtAmt(p.value)
+                    }
+                });
+            }
+
+            // ==========================================
+            // 5. ECharts Option 配置
+            // ==========================================
+            const legendNames = isAll
+                ? ['銷售金額 (HK$)', '退貨金額 (HK$)', '銷售數量 (件)', '退貨數量 (件)']
+                : (isBoth ? ['銷售金額 (HK$)', '銷售數量 (件)'] : undefined);
+
             const option = {
                 tooltip: {
                     trigger: 'axis',
@@ -4244,96 +4426,61 @@
                     formatter: function (params) {
                         let res = params[0].name + '<br/>';
                         params.forEach(item => {
-                            const val = metric === 'quantity'
-                                ? item.value + ' 件'
-                                : 'HK$ ' + new Intl.NumberFormat('zh-HK').format(item.value);
+                            const val = item.seriesName.includes('金額')
+                                ? 'HK$ ' + new Intl.NumberFormat('zh-HK').format(item.value)
+                                : item.value + ' 件';
                             res += item.marker + item.seriesName + ': <strong>' + val + '</strong><br/>';
                         });
                         return res;
                     }
                 },
+                legend: legendNames ? {data: legendNames, top: 0, textStyle: {fontSize: 11}} : undefined,
                 grid: {
-                    left: '3%',
-                    right: '4%',
-                    top: '10%',
-                    bottom: '18%', // ★ 固定底部空間給滑動條
+                    left: '3%', right: '4%',
+                    top: isAll ? '16%' : (isBoth ? '14%' : '10%'),
+                    bottom: '18%',
                     containLabel: true
                 },
                 // ★★ 橫向滾動核心配置 (dataZoom) ★★
                 dataZoom: [
                     {
-                        type: 'slider',
-                        xAxisIndex: 0,
-                        startValue: startValue,
-                        endValue: endValue,
-                        zoomLock: true,        // ★ 鎖定窗口大小，只能平移不能縮放（保證柱寬固定）
-                        brushSelect: false,
-                        height: 20,
-                        bottom: 10,
-                        handleStyle: {color: '#d4af37', borderColor: '#b8972b'},
-                        moveHandleStyle: {color: '#d4af37'},
-                        fillerColor: 'rgba(212, 175, 55, 0.12)',
-                        borderColor: '#e9ecef',
-                        backgroundColor: 'rgba(248, 249, 250, 0.6)',
+                        type: 'slider', xAxisIndex: 0, startValue, endValue, zoomLock: true, brushSelect: false,
+                        height: 20, bottom: 10, handleStyle: {color: '#d4af37', borderColor: '#b8972b'},
+                        moveHandleStyle: {color: '#d4af37'}, fillerColor: 'rgba(212, 175, 55, 0.12)',
+                        borderColor: '#e9ecef', backgroundColor: 'rgba(248, 249, 250, 0.6)',
                         textStyle: {color: '#6c757d', fontSize: 10},
-                        labelFormatter: function (val) {return dates[val] || '';},
-                        // ★ 新增：當數據很少時，隱藏滑塊手柄但保留軌道，避免視覺突兀
-                        showDataShadow: false,
-                        handleSize: '80%'
+                        labelFormatter: val => dates[val] || '', showDataShadow: false, handleSize: '80%'
                     },
                     {
-                        type: 'inside',
-                        xAxisIndex: 0,
-                        startValue: startValue,
-                        endValue: endValue,
-                        zoomOnMouseWheel: false, // 關閉滾輪縮放
-                        moveOnMouseWheel: true,  // 開啟滾輪橫向平移
-                        moveOnMouseMove: true
+                        type: 'inside', xAxisIndex: 0, startValue, endValue,
+                        zoomOnMouseWheel: false, moveOnMouseWheel: true, moveOnMouseMove: true
                     }
                 ],
                 xAxis: {
-                    type: 'category',
-                    data: dates,
-                    axisLabel: {
-                        rotate: 45,
-                        hideOverlap: true,
-                        fontSize: 11
-                    },
+                    type: 'category', data: dates,
+                    axisLabel: {rotate: 45, hideOverlap: true, fontSize: 11},
                     axisLine: {lineStyle: {color: '#6c757d'}}
                 },
-                yAxis: {
-                    type: 'value',
-                    name: yAxisName,
+                // ★ 雙 Y 軸配置（組合模式）
+                yAxis: isCombo ? [
+                    {
+                        type: 'value', name: '金額 (HK$)',
+                        nameTextStyle: {fontWeight: 'bold', color: '#b8972b'},
+                        axisLabel: {formatter: v => new Intl.NumberFormat('zh-HK', {notation: 'compact'}).format(v)},
+                        splitLine: {lineStyle: {type: 'dashed', color: '#e9ecef'}}
+                    },
+                    {
+                        type: 'value', name: '數量 (件)', minInterval: 1,
+                        nameTextStyle: {fontWeight: 'bold', color: '#138496'},
+                        axisLabel: {formatter: '{value}'}, splitLine: {show: false}
+                    }
+                ] : {
+                    type: 'value', name: yAxisName,
                     nameTextStyle: {fontWeight: 'bold', color: '#6c757d'},
                     axisLine: {lineStyle: {color: '#6c757d'}},
                     splitLine: {lineStyle: {type: 'dashed', color: '#e9ecef'}}
                 },
-                series: [{
-                    name: targetSeries.name,
-                    type: 'bar',
-                    data: targetSeries.data,
-                    // ★ 固定柱寬參數
-                    barMaxWidth: 16,   // 最大寬度 16px
-                    barMinWidth: 6,    // 最小寬度 6px
-                    // ★ 關鍵修改：單線模式下使用固定像素間距或極小百分比，防止霸佔空間
-                    barCategoryGap: '20%',
-                    itemStyle: {
-                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                            {offset: 0, color: '#d4af37'},
-                            {offset: 1, color: '#b8972b'}
-                        ]),
-                        borderRadius: [4, 4, 0, 0]
-                    },
-                    label: {
-                        show: true,
-                        position: 'top',
-                        formatter: function (params) {
-                            return metric === 'quantity'
-                                ? params.value
-                                : ('HK$ ' + new Intl.NumberFormat('zh-HK', {notation: "compact"}).format(params.value));
-                        }
-                    }
-                }]
+                series: seriesArr
             };
 
             salesChartInstance.setOption(option);
@@ -4459,9 +4606,6 @@
                 }
             }
 
-            // ==========================================
-            // 2. 分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
-            // ==========================================
             // ==========================================
             // 2. 分類多選互斥邏輯 + 數據庫動態加載 + 中文映射
             // ==========================================
@@ -4602,6 +4746,31 @@
             await updateQuarterAvailabilityBasedOnYears();
             await updateStoreAndChannelAvailability();
             toggleSaStoreInputs();
+
+            // ==========================================
+            // 5. 統計指標聯動：both / all 組合模式才顯示排序依據欄
+            // ==========================================
+            const metricSelect = document.getElementById('saMetric');
+            if (metricSelect && !metricSelect.dataset.sortBasisBound) {
+                metricSelect.dataset.sortBasisBound = 'true';
+                metricSelect.addEventListener('change', function () {
+                    const bar = document.getElementById('saSortBasisBar');
+                    const isCombo = (this.value === 'both' || this.value === 'all');
+                    if (bar) bar.style.display = isCombo ? 'flex' : 'none';
+
+                    // 【新增】退貨排序選項僅在 all 模式可見
+                    document.querySelectorAll('.sa-refund-basis').forEach(el => {
+                        el.style.display = (this.value === 'all') ? 'flex' : 'none';
+                    });
+
+                    // 【防呆】從 all 切回 both 時，若當前選的是退貨排序，強制回到金額排序
+                    const checked = document.querySelector('input[name="saSortBasis"]:checked');
+                    if (this.value === 'both' && checked && checked.value.startsWith('refund')) {
+                        document.querySelector('input[name="saSortBasis"][value="amount"]').checked = true;
+                        handleSortBasisChange(); // 觸發重繪
+                    }
+                });
+            }
         }
 
         /**
@@ -5215,6 +5384,170 @@
                     });
                 }
             });
+        }
+
+        /**
+         * 【新增】組合模式下切換排序依據 → 自動重新生成圖表
+         */
+        function handleSortBasisChange() {
+            // 圖表尚未生成過就不發請求，避免空跑 API
+            if (salesChartInstance) {
+                loadSalesAnalysisChart();
+            }
+        }
+
+        /**
+         * 【新增】篩選條件摘要（寫入 Excel 標題下方）
+         */
+        function buildExportSummary(params) {
+            const parts = [];
+            parts.push('年份：' + params.years.join('、'));
+            if (params.quarters && params.quarters.length > 0) {
+                parts.push('季度：' + params.quarters.map(q => 'Q' + q).join('、'));
+            }
+            const storeMap = {all: '全平台', online: '僅線上總倉', offline: '僅線下門店', specific: '特定門店'};
+            parts.push('渠道：' + (storeMap[params.storeMode] || params.storeMode));
+            if (params.brands && params.brands.length > 0) parts.push('品牌：' + params.brands.join('、'));
+            if (params.categories && params.categories.length > 0) parts.push('分類：' + params.categories.join('、'));
+            if (params.productNames && params.productNames.length > 0) parts.push('產品：' + params.productNames.join('、'));
+
+            const metricMap = {amount: '銷售金額', quantity: '銷售數量', both: '金額+數量', all: '金額+數量+退貨'};
+            parts.push('統計指標：' + (metricMap[params.metric] || params.metric));
+
+            if (params.sortBasis) {
+                const basisMap = {amount: '金額', quantity: '數量', refundAmount: '退貨金額', refundQuantity: '退貨數量'};
+                parts.push('排序依據：' + (basisMap[params.sortBasis] || params.sortBasis));
+            }
+            parts.push(params.sortOrder === 'asc' ? '升序' : '降序');
+            return parts.join('  ｜  ');
+        }
+
+        /**
+         * 【核心】導出 Excel：圖表圖片 + 數據表格
+         */
+        async function exportToExcel() {
+            // 1. 防呆：必須先生成過圖表
+            if (!lastSalesAnalysisResult || !salesChartInstance) {
+                showNotification('❌ 請先點擊「生成分析報表」再導出！', true);
+                return;
+            }
+
+            const {dates, series, params} = lastSalesAnalysisResult;
+            const metric = params.metric;
+
+            // 2. 提取各指標數組（全稱匹配，防誤抓退貨數據）
+            const amountArr = (series.find(s => s.name.includes('銷售金額')) || {data: []}).data;
+            const qtyArr = (series.find(s => s.name.includes('銷售數量')) || {data: []}).data;
+            const rAmtArr = (series.find(s => s.name.includes('退貨金額')) || {data: []}).data;
+            const rQtyArr = (series.find(s => s.name.includes('退貨數量')) || {data: []}).data;
+
+            // 3. 圖表轉 base64 PNG（pixelRatio:2 保證清晰）
+            const dataUrl = salesChartInstance.getDataURL({
+                type: 'png', pixelRatio: 2, backgroundColor: '#ffffff'
+            });
+            const base64 = dataUrl.replace(/^data:image\/png;base64,/, '');
+
+            // 4. 根據指標決定導出哪些列
+            const showAmount = ['amount', 'both', 'all'].includes(metric);
+            const showQty = ['quantity', 'both', 'all'].includes(metric);
+            const showRefund = (metric === 'all');
+
+            const totalAmount = amountArr.reduce((sum, v) => sum + (Number(v) || 0), 0);
+
+            // 5. 建立 Workbook
+            const wb = new ExcelJS.Workbook();
+            wb.creator = 'ChronoTeam Admin';
+            const ws = wb.addWorksheet('銷售績效分析', {views: [{state: 'frozen', ySplit: 3}]});
+
+            // 6. 標題區 (Row 1-3)
+            ws.mergeCells('A1:H1');
+            ws.getCell('A1').value = '銷售績效多維分析報表';
+            ws.getCell('A1').font = {size: 16, bold: true, color: {argb: 'FF2C3E50'}};
+
+            ws.mergeCells('A2:H2');
+            ws.getCell('A2').value = buildExportSummary(params);
+            ws.getCell('A2').font = {size: 10, color: {argb: 'FF6C757D'}};
+
+            ws.mergeCells('A3:H3');
+            ws.getCell('A3').value = '導出時間：' + new Date().toLocaleString('zh-HK');
+            ws.getCell('A3').font = {size: 9, color: {argb: 'FFADB5BD'}};
+
+            // 7. 嵌入圖表圖片（錨定第 5 行起，佔約 25 行高度空間）
+            const imageId = wb.addImage({base64: base64, extension: 'png'});
+            ws.addImage(imageId, {
+                tl: {col: 0, row: 4},          // 左上角錨點（0-based）
+                ext: {width: 950, height: 480} // 顯示尺寸 px
+            });
+
+            // 8. 數據表格（從第 31 行開始，避開圖片區域）
+            const tableStartRow = 31;
+            const headers = ['排名', '維度名稱'];
+            if (showQty) headers.push('銷售數量 (件)');
+            if (showAmount) headers.push('銷售金額 (HK$)');
+            if (showRefund) headers.push('退貨數量 (件)', '退貨金額 (HK$)');
+            headers.push('銷售金額佔比 (%)');
+
+            const thinBorder = {
+                top: {style: 'thin', color: {argb: 'FFD4AF37'}},
+                left: {style: 'thin', color: {argb: 'FFD4AF37'}},
+                bottom: {style: 'thin', color: {argb: 'FFD4AF37'}},
+                right: {style: 'thin', color: {argb: 'FFD4AF37'}}
+            };
+
+            const headerRow = ws.getRow(tableStartRow);
+            headerRow.values = headers;
+            headerRow.height = 22;
+            headerRow.eachCell(cell => {
+                cell.fill = {type: 'pattern', pattern: 'solid', fgColor: {argb: 'FFD4AF37'}};
+                cell.font = {bold: true, color: {argb: 'FFFFFFFF'}, size: 11};
+                cell.alignment = {horizontal: 'center', vertical: 'middle'};
+                cell.border = thinBorder;
+            });
+
+            dates.forEach((label, i) => {
+                const amt = Number(amountArr[i]) || 0;
+                const pct = totalAmount > 0 ? ((amt / totalAmount) * 100).toFixed(2) + '%' : '0.00%';
+
+                const rowVals = [i + 1, label];
+                if (showQty) rowVals.push(Number(qtyArr[i]) || 0);
+                if (showAmount) rowVals.push(amt);
+                if (showRefund) rowVals.push(Number(rQtyArr[i]) || 0, Number(rAmtArr[i]) || 0);
+                rowVals.push(pct);
+
+                const r = ws.getRow(tableStartRow + 1 + i);
+                r.values = rowVals;
+                r.eachCell(cell => {
+                    cell.alignment = {horizontal: 'center', vertical: 'middle'};
+                    cell.border = thinBorder;
+                    // 金額/數量列設數字格式（保持可排序、可求和）
+                    if (typeof cell.value === 'number' && cell.value >= 1000) {
+                        cell.numFmt = '#,##0';
+                    }
+                });
+                // 維度名稱列靠左
+                r.getCell(2).alignment = {horizontal: 'left', vertical: 'middle', wrapText: true};
+            });
+
+            // 9. 列寬
+            ws.columns.forEach((col, idx) => {
+                col.width = (idx === 1) ? 34 : 16;
+            });
+
+            // 10. 寫入並下載
+            try {
+                const buffer = await wb.xlsx.writeBuffer();
+                const blob = new Blob([buffer], {
+                    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                });
+                const ts = new Date();
+                const pad = n => String(n).padStart(2, '0');
+                const fileName = `銷售績效分析_${ts.getFullYear()}${pad(ts.getMonth() + 1)}${pad(ts.getDate())}_${pad(ts.getHours())}${pad(ts.getMinutes())}.xlsx`;
+                saveAs(blob, fileName);
+                showNotification('✅ Excel 導出成功（含圖表圖片）！');
+            } catch (error) {
+                console.error('導出失敗:', error);
+                showNotification('❌ 導出失敗: ' + error.message, true);
+            }
         }
 
         // ==========================================

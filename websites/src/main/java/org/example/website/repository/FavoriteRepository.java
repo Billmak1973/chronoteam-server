@@ -1,6 +1,7 @@
 package org.example.website.repository;
 
 import org.example.website.entity.Favorite;
+import org.example.website.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -53,4 +54,11 @@ public interface FavoriteRepository extends JpaRepository<Favorite, Long> {
      */
     @Query("SELECT f.product.productId FROM Favorite f WHERE f.user.username = :username")
     List<Integer> findFavoriteProductIdsByUsername(@Param("username") String username);
+
+    // 刪除指定用戶的所有喜歡記錄
+    void deleteByUser(User user);
+
+    // 查找指定用戶的所有收藏記錄
+    List<Favorite> findByUser(User user);
+
 }

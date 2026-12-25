@@ -507,6 +507,50 @@
                 transform: translateY(0) scale(1);
             }
         }
+
+        /* 停用賬號按鈕：警示紅 */
+        .btn-deactivate {
+            background: linear-gradient(135deg, #ff416c 0%, #ff4b2b 100%);
+            color: white;
+        }
+
+        /* 恢復賬號按鈕：安全綠 */
+        .btn-activate {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        /* 停用原因輸入框美化 */
+        .deactivation-reason-box {
+            background: #fff3cd;
+            border: 1px solid #ffeeba;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            text-align: left;
+        }
+        .deactivation-reason-box label {
+            font-weight: 600;
+            color: #856404;
+            font-size: 0.9rem;
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+        .deactivation-reason-box textarea {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 0.9rem;
+            resize: vertical;
+            min-height: 80px;
+            transition: all 0.2s;
+        }
+        .deactivation-reason-box textarea:focus {
+            outline: none;
+            border-color: var(--gold);
+            box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.1);
+        }
     </style>
 </head>
 
@@ -582,6 +626,7 @@
                                 <th style="width: 140px;">角色權限</th>
                                 <th style="width: 250px">地址信息</th>
                                 <th style="width: 160px;">註冊時間</th>
+                                <th style="width: 220px;">賬號狀態</th>
                                 <th style="width: 180px; text-align: center;">操作管理</th>
                             </tr>
                         </thead>
@@ -685,6 +730,46 @@
             <div class="modal-footer">
                 <button class="btn-modal btn-cancel" onclick="closeUpdateRoleModal()">取消</button>
                 <button class="btn-modal btn-confirm" onclick="submitUpdateRole()">保存修改</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 停用/恢復賬號彈窗 -->
+    <!-- ========================================== -->
+    <div id="deactivationModal" class="modal-overlay">
+        <div class="modal-box" style="max-width: 500px;">
+            <div class="modal-header">
+                <div class="modal-title">
+                    <i id="deactivationModalIcon" class="fas fa-ban" style="color: #ff4b2b;"></i>
+                    <span id="deactivationModalTitle">停用賬號</span>
+                </div>
+                <button class="close-modal" onclick="closeDeactivationModal()">&times;</button>
+            </div>
+
+            <div style="margin-bottom: 1rem; color: #64748b; font-size: 0.9rem; text-align: left;">
+                正在操作用戶: <strong id="deactivationTargetUsername" style="color: var(--primary);"></strong>
+                <input type="hidden" id="deactivationTargetId">
+                <input type="hidden" id="deactivationCurrentStatus"> <!-- 記錄當前是 true 還是 false -->
+            </div>
+
+            <!-- 停用時顯示的漂亮輸入框 -->
+            <div id="deactivationReasonContainer" class="deactivation-reason-box">
+                <label><i class="fas fa-exclamation-circle"></i> 停用原因 <span style="color: #dc3545;">*</span></label>
+                <textarea id="deactivationReasonInput" placeholder="請輸入停用此賬號的原因（例如：違規操作、長期未活躍等），此記錄將保存至系統日誌。"></textarea>
+            </div>
+
+            <!-- 恢復時的提示 -->
+            <div id="activationHintContainer" class="deactivation-reason-box" style="display: none; background: #d4edda; border-color: #c3e6cb;">
+                <label style="color: #155724;"><i class="fas fa-check-circle"></i> 恢復賬號</label>
+                <p style="margin: 0; font-size: 0.9rem; color: #155724;">
+                    恢復後，該用戶將重新獲得登錄權限，之前的停用記錄與原因將被保留在系統日誌中。
+                </p>
+            </div>
+
+            <div class="modal-footer">
+                <button class="btn-modal btn-cancel" onclick="closeDeactivationModal()">取消</button>
+                <button class="btn-modal btn-confirm" id="deactivationConfirmBtn" onclick="submitDeactivation()">確認停用</button>
             </div>
         </div>
     </div>
@@ -831,6 +916,34 @@
             <td style="font-size: 0.85rem; color: #64748b; font-family: monospace; white-space: nowrap;">
                 ${formatDate(u.createdAt)}
             </td>
+
+                        <!-- 賬號狀態欄位渲染 -->
+            <td style="vertical-align: middle; line-height: 1.5;">
+                ${u.isDeactivated ? `
+                    <div style="display: flex; flex-direction: column; gap: 0.3rem;">
+                        <span style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; font-weight: 700; color: #dc2626; background: #fef2f2; padding: 0.25rem 0.6rem; border-radius: 6px; width: fit-content; border: 1px solid #fecaca;">
+                            <i class="fas fa-ban"></i> 已停用
+                        </span>
+                        <div style="font-size: 0.75rem; color: #64748b; margin-left: 2px;">
+                            <div style="display: flex; align-items: center; gap: 4px;">
+                                <i class="far fa-clock" style="width: 14px; color: #94a3b8;"></i>
+                                ${formatDate(u.deactivatedAt)}
+                            </div>
+                            ${u.deactivationReason ? `
+                                <div style="margin-top: 0.3rem; color: #94a3b8; font-style: italic; word-break: break-all; display: flex; align-items: flex-start; gap: 4px;">
+                                    <i class="fas fa-comment-slash" style="width: 14px; margin-top: 2px; color: #cbd5e1;"></i>
+                                    <span>${u.deactivationReason}</span>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                ` : `
+                    <div style="display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.8rem; font-weight: 700; color: #059669; background: #ecfdf5; padding: 0.25rem 0.6rem; border-radius: 6px; border: 1px solid #a7f3d0;">
+                        <i class="fas fa-check-circle"></i> 正常
+                    </div>
+                `}
+            </td>
+
             <td style="text-align: center; vertical-align: middle;">
                 <div class="action-grid">
                     <button class="btn-action-sm btn-review" onclick="viewUserReviews('${u.username}')" title="查看評論">
@@ -844,6 +957,14 @@
                     </button>
                     <button class="btn-action-sm btn-report" onclick="viewUserReports('${u.username}')" title="查看舉報">
                         <i class="fas fa-flag"></i> 舉報
+                    </button>
+                                        <!-- 【新增】停用/恢復賬號按鈕 (跨兩列居中) -->
+                    <button class="btn-action-sm ${u.isDeactivated ? 'btn-activate' : 'btn-deactivate'}"
+                            style="grid-column: 1 / -1;"
+                            onclick="openDeactivationModal('${u.id}', '${u.username}', ${u.isDeactivated})"
+                            title="${u.isDeactivated ? '恢復此賬號' : '停用此賬號'}">
+                        <i class="fas ${u.isDeactivated ? 'fa-unlock' : 'fa-ban'}"></i>
+                        ${u.isDeactivated ? '恢復賬號' : '停用賬號'}
                     </button>
                 </div>
             </td>
@@ -1142,6 +1263,101 @@
 
             // 2. 使用 window.open 在新标签页打开 (_blank)
             window.open(url, '_blank');
+        }
+
+        // ==========================================
+        // 停用/恢復賬號業務邏輯
+        // ==========================================
+
+        /**
+         * 打開停用/恢復彈窗
+         * @param {string} userId - 用戶 ID
+         * @param {string} username - 用戶名
+         * @param {boolean} isDeactivated - 當前是否已停用 (true: 已停用, false: 正常)
+         */
+        function openDeactivationModal(userId, username, isDeactivated) {
+            document.getElementById('deactivationTargetId').value = userId;
+            document.getElementById('deactivationTargetUsername').textContent = username;
+            document.getElementById('deactivationCurrentStatus').value = isDeactivated;
+
+            const icon = document.getElementById('deactivationModalIcon');
+            const title = document.getElementById('deactivationModalTitle');
+            const confirmBtn = document.getElementById('deactivationConfirmBtn');
+            const reasonContainer = document.getElementById('deactivationReasonContainer');
+            const hintContainer = document.getElementById('activationHintContainer');
+            const reasonInput = document.getElementById('deactivationReasonInput');
+
+            if (isDeactivated) {
+                // 當前是停用狀態，準備執行「恢復」操作
+                icon.className = 'fas fa-unlock';
+                icon.style.color = '#11998e';
+                title.textContent = '恢復賬號';
+                confirmBtn.textContent = '確認恢復';
+                confirmBtn.style.background = 'linear-gradient(135deg, #11998e 0%, #38ef7d 100%)';
+
+                reasonContainer.style.display = 'none'; // 隱藏原因輸入框
+                hintContainer.style.display = 'block';  // 顯示恢復提示
+                reasonInput.value = ''; // 清空輸入
+                reasonInput.removeAttribute('required');
+            } else {
+                // 當前是正常狀態，準備執行「停用」操作
+                icon.className = 'fas fa-ban';
+                icon.style.color = '#ff4b2b';
+                title.textContent = '停用賬號';
+                confirmBtn.textContent = '確認停用';
+                confirmBtn.style.background = 'linear-gradient(135deg, #ff416c 0%, #ff4b2b 100%)';
+
+                reasonContainer.style.display = 'block';  // 顯示原因輸入框
+                hintContainer.style.display = 'none';     // 隱藏恢復提示
+                reasonInput.value = ''; // 清空輸入
+                reasonInput.setAttribute('required', 'true'); // 設為必填
+            }
+
+            document.getElementById('deactivationModal').style.display = 'flex';
+        }
+
+        function closeDeactivationModal() {
+            document.getElementById('deactivationModal').style.display = 'none';
+            document.getElementById('deactivationReasonInput').value = '';
+        }
+
+        async function submitDeactivation() {
+            const userId = document.getElementById('deactivationTargetId').value;
+            const currentStatus = document.getElementById('deactivationCurrentStatus').value === 'true';
+            const reasonInput = document.getElementById('deactivationReasonInput');
+
+            // 如果是停用操作，必須填寫原因
+            if (!currentStatus && !reasonInput.value.trim()) {
+                showNotification('❌ 停用賬號必須填寫原因！', true);
+                reasonInput.focus();
+                return;
+            }
+
+            const targetStatus = !currentStatus; // 切換狀態
+            const payload = {
+                isDeactivated: targetStatus,
+                deactivationReason: targetStatus ? (reasonInput.value.trim() || null) : null // 恢復時 reason 設為 null
+            };
+
+            try {
+                const res = await fetch(`/admin/api/customers/${userId}/deactivation`, {
+                    method: 'PUT', // 假設你的後端 API 是 PUT 請求
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await res.json();
+                if (result.success) {
+                    showNotification(targetStatus ? '✅ 賬號已成功停用' : '✅ 賬號已成功恢復');
+                    closeDeactivationModal();
+                    AdminTable.loadData(tableConfig); // 刷新表格
+                } else {
+                    showNotification('❌ ' + (result.message || '操作失敗'), true);
+                }
+            } catch (error) {
+                console.error('停用/恢復賬號失敗:', error);
+                showNotification('❌ 網絡錯誤，請稍後重試', true);
+            }
         }
 
         // ==========================================

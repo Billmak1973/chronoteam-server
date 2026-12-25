@@ -948,7 +948,8 @@
       <div id="view-list" class="view-container">
         <div class="content-body">
           <!-- ==================== 高級篩選工具欄 ==================== -->
-          <div class="list-toolbar" style="display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-end; margin-bottom: 1.5rem;">
+          <div class="list-toolbar"
+            style="display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-end; margin-bottom: 1.5rem;">
 
             <!-- ====== 第一行：基礎篩選條件 ====== -->
             <div style="width: 100%; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-end;">
@@ -958,13 +959,14 @@
                 <label><i class="fas fa-search" style="color: var(--gold); margin-right: 0.5rem;"></i> 公告標題</label>
                 <div style="display: flex; gap: 0.5rem;">
                   <!-- 切換模式的下拉框 -->
-                  <select id="filter-title-mode" class="form-control" onchange="toggleTitleInput()" style="width: 130px; flex-shrink: 0;">
+                  <select id="filter-title-mode" class="form-control" onchange="toggleTitleInput()"
+                    style="width: 130px; flex-shrink: 0;">
                     <option value="all">全部標題</option>
                     <option value="specific">指定關鍵字</option>
                   </select>
                   <!-- 只有在選擇 "指定關鍵字" 時才顯示的輸入框 -->
                   <input type="text" id="filter-title" class="form-control" placeholder="輸入關鍵字搜索..."
-                         style="flex: 1; display: none;">
+                    style="flex: 1; display: none;">
                 </div>
               </div>
 
@@ -983,9 +985,11 @@
 
               <!-- 3. 創建時間範圍 -->
               <div class="form-group" style="margin-bottom: 0; min-width: 350px;">
-                <label><i class="fas fa-calendar-alt" style="color: var(--gold); margin-right: 0.5rem;"></i> 創建時間</label>
+                <label><i class="fas fa-calendar-alt" style="color: var(--gold); margin-right: 0.5rem;"></i>
+                  創建時間</label>
                 <div style="display: flex; gap: 0.5rem;">
-                  <select id="filter-create-mode" class="form-control" onchange="toggleCreateTimeInputs()" style="width: 130px;">
+                  <select id="filter-create-mode" class="form-control" onchange="toggleCreateTimeInputs()"
+                    style="width: 130px;">
                     <option value="all">全部時間</option>
                     <option value="specific">特定某一天</option>
                     <option value="range">開始至結束</option>
@@ -1011,7 +1015,8 @@
             </div>
 
             <!-- ====== 第二行：進階篩選與操作按鈕 ====== -->
-            <div style="width: 100%; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-end; border-top: 1px dashed #e9ecef; padding-top: 1rem; margin-top: 0.5rem;">
+            <div
+              style="width: 100%; display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-end; border-top: 1px dashed #e9ecef; padding-top: 1rem; margin-top: 0.5rem;">
 
               <!-- 4. 生效狀態 -->
               <div class="form-group" style="margin-bottom: 0; min-width: 160px;">
@@ -1037,12 +1042,13 @@
               <div class="form-group" style="margin-bottom: 0; min-width: 280px;">
                 <label><i class="fas fa-user-pen" style="color: var(--gold); margin-right: 0.5rem;"></i> 操作者</label>
                 <div style="display: flex; gap: 0.5rem;">
-                  <select id="filter-operator-mode" class="form-control" onchange="toggleOperatorInput()" style="width: 120px;">
+                  <select id="filter-operator-mode" class="form-control" onchange="toggleOperatorInput()"
+                    style="width: 120px;">
                     <option value="all">全部用戶</option>
                     <option value="specific">指定用戶</option>
                   </select>
                   <input type="text" id="filter-operator-name" class="form-control" placeholder="輸入用戶名..."
-                         style="flex: 1; display: none;">
+                    style="flex: 1; display: none;">
                 </div>
               </div>
 
@@ -1797,7 +1803,7 @@
 
         if (!data.success || data.isAllUsers) {
           emptyEl.innerHTML = '<i class="fas fa-info-circle" style="font-size: 2rem; margin-bottom: 0.5rem; display: block;"></i>' +
-                  (data.message || '此公告發送給了全體用戶');
+            (data.message || '此公告發送給了全體用戶');
           emptyEl.style.display = 'block';
           return;
         }
@@ -1812,8 +1818,8 @@
         // 渲染表格行 (保持原有邏輯不變)
         tbody.innerHTML = users.map(u => {
           const readBadge = u.isRead
-                  ? '<span style="background:#d4edda; color:#155724; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem;"><i class="fas fa-check"></i> 已讀</span>'
-                  : '<span style="background:#fff3cd; color:#856404; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem;"><i class="fas fa-clock"></i> 未讀</span>';
+            ? '<span style="background:#d4edda; color:#155724; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem;"><i class="fas fa-check"></i> 已讀</span>'
+            : '<span style="background:#fff3cd; color:#856404; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem;"><i class="fas fa-clock"></i> 未讀</span>';
 
           const roleMap = {
             'ADMIN': '<span style="color:#dc3545;">管理員</span>',
@@ -2166,13 +2172,28 @@
             const metaText = (type === 'phone')
               ? `(${u.username} | ${u.name || '無姓名'})`
               : `(${u.name || '無姓名'} | ${u.phone || '無手機'})`;
+
+            // 【核心新增】：判斷是否已註銷
+            const isDeactivated = u.isDeactivated === true;
+            const deactivatedWarning = isDeactivated
+              ? ' <span style="color:#dc3545; font-weight:600; margin-left:5px; font-size:0.8rem;"><i class="fas fa-ban"></i> (已註銷，無法發送)</span>'
+              : '';
+
+            // 已註銷用戶：設置灰色背景、禁止光標，且【不設置 data-id】以便點擊時攔截
+            const style = isDeactivated
+              ? 'style="color:#999; cursor:not-allowed; background:#f8f9fa;"'
+              : '';
+            const dataIdAttr = isDeactivated ? '' : `data-id="${u.id}"`;
+            const iconColor = isDeactivated ? '#ccc' : 'var(--gold)';
+
             return `
         <div class="user-dropdown-option"
-             data-id="${u.id}"
+             ${dataIdAttr}
              data-username="${u.username}"
-             data-phone="${u.phone || ''}">
-          <i class="fas fa-user" style="color:var(--gold); margin-right:6px;"></i>${mainText}
-          <span class="user-meta">${metaText}</span>
+             data-phone="${u.phone || ''}"
+             ${style}>
+          <i class="fas fa-user" style="color:${iconColor}; margin-right:6px;"></i>${mainText}
+          <span class="user-meta">${metaText}</span>${deactivatedWarning}
         </div>`;
           }).join('');
           dropdown.style.display = 'block';
@@ -2199,7 +2220,17 @@
       // 點擊選項 → 寫入隱藏 ID（後端仍拿 user id），顯示文字依當前模式回填
       dropdown.addEventListener('click', (e) => {
         const opt = e.target.closest('.user-dropdown-option');
-        if (!opt || !opt.dataset.id) return;
+        if (!opt) return;
+
+        // 攔截已註銷用戶的點擊（因為渲染時沒有給 data-id）
+        if (!opt.dataset.id) {
+          if (typeof showNotification === 'function') {
+            showNotification('❌ 該用戶已註銷，無法發送通知！', true);
+          } else {
+            alert('該用戶已註銷，無法發送通知！');
+          }
+          return; // 直接返回，不執行後續選中邏輯
+        }
 
         const type = searchTypeSel.value;
         const username = opt.dataset.username;
@@ -2478,8 +2509,8 @@
         // 【新增】傳遞操作者參數 (僅當模式為 specific 時傳遞)
         operatorMode: document.getElementById('filter-operator-mode').value,
         operatorName: (document.getElementById('filter-operator-mode').value === 'specific')
-                ? document.getElementById('filter-operator-name').value.trim()
-                : ''
+          ? document.getElementById('filter-operator-name').value.trim()
+          : ''
       };
 
       console.log('🔍 當前篩選參數:', params);
@@ -2507,7 +2538,7 @@
       toggleCreateTimeInputs();
       toggleOperatorInput();
 
-      announcementTableConfig.params = { page: 1, size: 25 };
+      announcementTableConfig.params = {page: 1, size: 25};
       AdminTable.loadData(announcementTableConfig);
     }
 

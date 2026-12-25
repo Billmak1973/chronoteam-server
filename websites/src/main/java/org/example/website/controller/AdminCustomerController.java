@@ -9,14 +9,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.example.website.dto.Result;
-import org.example.website.entity.OfflineStore;
-import org.example.website.entity.Staff;
-import org.example.website.entity.User;
-import org.example.website.entity.UserAddress;
-import org.example.website.repository.OfflineStoreRepository;
-import org.example.website.repository.StaffRepository;
-import org.example.website.repository.UserAddressRepository;
-import org.example.website.repository.UserRepository;
+import org.example.website.entity.*;
+import org.example.website.repository.*;
 import org.example.website.security.CustomUserDetails;
 import org.example.website.util.PaginationUtils;
 import org.example.website.util.UidGenerator;
@@ -25,11 +19,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
 import java.util.stream.Collectors;
+
+import static org.example.website.util.SecurityUtils.isAdmin;
 
 @Controller//標記為 Spring MVC 控制器，通常配合 @ResponseBody 返回數據，或返回視圖（View）。就是返回頁面：參考admin/admin-customers.html
 //返回頁面的方法不加 @ResponseBody，返回數據的方法加上 @ResponseBody
@@ -42,13 +39,21 @@ public class AdminCustomerController {
     private final UserAddressRepository userAddressRepository;
     private final OfflineStoreRepository offlineStoreRepository;
     private final StaffRepository staffRepository;
+    private final FavoriteRepository favoriteRepository;
+    private final ViewHistoryRepository viewHistoryRepository;
+    private final StockNotificationRepository stockNotificationRepository;
+    private final ProductRepository productRepository;
 
-    public AdminCustomerController(UserRepository userRepository, PasswordEncoder passwordEncoder, UserAddressRepository userAddressRepository, OfflineStoreRepository offlineStoreRepository, StaffRepository staffRepository) {
+    public AdminCustomerController(UserRepository userRepository, PasswordEncoder passwordEncoder, UserAddressRepository userAddressRepository, OfflineStoreRepository offlineStoreRepository, StaffRepository staffRepository, FavoriteRepository favoriteRepository, ViewHistoryRepository viewHistoryRepository, StockNotificationRepository stockNotificationRepository, ProductRepository productRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.userAddressRepository = userAddressRepository;
         this.offlineStoreRepository = offlineStoreRepository;
         this.staffRepository = staffRepository;
+        this.favoriteRepository = favoriteRepository;
+        this.viewHistoryRepository = viewHistoryRepository;
+        this.stockNotificationRepository = stockNotificationRepository;
+        this.productRepository = productRepository;
     }
 
     /**
@@ -182,7 +187,12 @@ public class AdminCustomerController {
             item.put("createdAt", user.getCreatedAt());
             item.put("updatedAt", user.getUpdatedAt());
 
-            // 【修改】從 staffMap 中獲取 workPhone 和 store 信息
+            // 【新增】映射停用狀態相關字段
+            item.put("isDeactivated", user.isDeactivated());
+            item.put("deactivatedAt", user.getDeactivatedAt());
+            item.put("deactivationReason", user.getDeactivationReason());
+
+            // 從 staffMap 中獲取 workPhone 和 store 信息
             Staff staff = staffMap.get(user.getId());//无法解析符号 'getId'
             item.put("workPhone", staff != null ? staff.getWorkPhone() : null);
             item.put("storeId", staff != null && staff.getStore() != null ? staff.getStore().getStoreId() : null);
@@ -436,5 +446,93 @@ public class AdminCustomerController {
         }).collect(Collectors.toList());
 
         return ResponseEntity.ok(Result.okWithData("成功", result));
+    }
+
+    @Operation(summary = "停用或恢復用戶賬號",
+            description = "管理員專用：將用戶賬號設置為停用 (isDeactivated=true) 或恢復 (isDeactivated=false)。停用時會自動記錄當前時間與原因，並清除該用戶的喜歡、瀏覽記錄與到貨通知訂閱，同時同步扣減商品的對應計數。")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "操作成功"),
+            @ApiResponse(responseCode = "400", description = "參數錯誤或用戶不存在"),
+            @ApiResponse(responseCode = "403", description = "無權操作，僅限管理員 (Role: ADMIN)"),
+            @ApiResponse(responseCode = "500", description = "服務器內部錯誤")
+    })
+    @PutMapping("/api/customers/{id}/deactivation")
+    @ResponseBody
+    @Transactional // 確保數據庫更新與刪除操作的事務一致性
+    public ResponseEntity<?> updateCustomerDeactivationStatus(
+            @Parameter(description = "目標用戶的 ID", example = "1", required = true)
+            @PathVariable Long id,
+
+            @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "包含 isDeactivated (boolean) 和 deactivationReason (String, 停用時必填) 的請求體")
+            @RequestBody Map<String, Object> payload,
+
+            @Parameter(hidden = true) Authentication authentication) {
+
+        // 1. 權限校驗：僅限 ADMIN 角色
+        if (!isAdmin()) {
+            return ResponseEntity.status(403).body(Result.error("無權操作，僅限管理員 (Role: ADMIN)"));
+        }
+
+        // 2. 查找用戶
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("用戶不存在，ID: " + id));
+
+        // 3. 解析請求參數
+        Boolean isDeactivated = (Boolean) payload.get("isDeactivated");
+        if (isDeactivated == null) {
+            return ResponseEntity.badRequest().body(Result.error("缺少必要參數: isDeactivated"));
+        }
+
+        // 4. 根據狀態執行不同的更新邏輯
+        if (isDeactivated) {
+            // === 停用賬號邏輯 ===
+            String reason = (String) payload.get("deactivationReason");
+
+            // 後端二次校驗：停用時必須提供原因 (防止前端繞過)
+            if (reason == null || reason.trim().isEmpty()) {
+                return ResponseEntity.badRequest().body(Result.error("停用賬號必須填寫原因"));
+            }
+
+            // 處理 StockNotification (僅 notified == false 的記錄)
+            // 遍歷該用戶未通知的訂閱記錄，對對應商品的 stock_notification_count 原子減 1
+            List<StockNotification> notificationsToDecrease = stockNotificationRepository.findByUserAndNotifiedFalse(user);
+            for (StockNotification notification : notificationsToDecrease) {
+                if (notification.getProduct() != null && notification.getProduct().getProductId() != null) {
+                    productRepository.decrementStockNotificationCount(notification.getProduct().getProductId());
+                }
+            }
+
+            // 處理 Favorite
+            // 遍歷該用戶的所有收藏記錄，對對應商品的 favorite_count 原子減 1
+            List<Favorite> favoritesToDecrease = favoriteRepository.findByUser(user);
+            for (Favorite favorite : favoritesToDecrease) {
+                if (favorite.getProduct() != null && favorite.getProduct().getProductId() != null) {
+                    productRepository.decrementFavoriteCount(favorite.getProduct().getProductId());
+                }
+            }
+
+            // 物理刪除該用戶的關聯隱私/非必要數據
+            favoriteRepository.deleteByUser(user);             // 刪除所有喜歡
+            viewHistoryRepository.deleteByUser(user);          // 刪除所有瀏覽記錄
+            stockNotificationRepository.deleteByUser(user);    // 刪除所有到貨通知訂閱
+
+            // 更新用戶狀態
+            user.setDeactivated(true);
+            user.setDeactivatedAt(java.time.LocalDateTime.now()); // 記錄停用時間
+            user.setDeactivationReason(reason.trim()); // 記錄停用原因
+
+        } else {
+            // === 恢復賬號邏輯 ===
+            user.setDeactivated(false);
+            user.setDeactivatedAt(null); // 清空停用時間
+            user.setDeactivationReason(null); // 清空停用原因
+            // 注意：恢復賬號時，之前刪除的記錄不會恢復，這符合「停用即清理」的業務邏輯
+        }
+
+        // 5. 保存更新 (由於有 @Transactional，上面的 delete/update 和這裡的 save 會在同一事務中提交)
+        userRepository.save(user);
+
+        String actionText = isDeactivated ? "停用並清理數據" : "恢復";
+        return ResponseEntity.ok(Result.ok("賬號已成功" + actionText));
     }
 }

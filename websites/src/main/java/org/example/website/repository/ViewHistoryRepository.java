@@ -1,5 +1,6 @@
 package org.example.website.repository;
 
+import org.example.website.entity.User;
 import org.example.website.entity.ViewHistory;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -99,4 +100,7 @@ public interface ViewHistoryRepository extends JpaRepository<ViewHistory, Long> 
      */
     @Modifying
     void deleteByHistoryIdInAndUser_Username(List<Long> historyIds, String username);
+
+    // 刪除指定用戶的所有瀏覽記錄
+    void deleteByUser(User user);
 }

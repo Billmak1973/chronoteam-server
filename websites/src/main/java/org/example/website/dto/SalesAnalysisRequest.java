@@ -15,7 +15,7 @@ public class SalesAnalysisRequest {
     private String storeMode;
     private List<String> storeIds;
 
-    // ================= 【新增】商品屬性篩選 =================
+    // ================= 商品屬性篩選 =================
     /**
      * 選中的品牌列表 (前端多選框傳入)
      * 若包含 "__ALL__" 或為空，則表示不限制品牌
@@ -40,4 +40,10 @@ public class SalesAnalysisRequest {
     private String metric;      // "amount" 或 "quantity"
     private String groupBy;     // "year", "year-quarter", "store", "brand", "category", "product"
     private String sortOrder;   // "asc" 或 "desc"
+
+    /**
+     * 組合模式排序依據
+     * 僅當 metric = "both" 時生效："amount"（默認）或 "quantity"
+     */
+    private String sortBasis;
 }

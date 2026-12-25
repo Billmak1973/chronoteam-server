@@ -46,6 +46,10 @@ public class Review {
     @Column(name = "parent_id")
     private Long parentId;
 
+    // 记录直接回复的评论 ID (例如：楼中楼回复 B 回复 A 时，这里存 A 的 review_id)
+    @Column(name = "reply_to_review_id")
+    private Long replyToReviewId;
+
     @Column(name = "reply_to_user", length = 50)
     private String replyToUser;
 

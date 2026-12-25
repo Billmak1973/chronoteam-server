@@ -1675,6 +1675,55 @@ var ChronoTeamApp = (() => {
       }
       window.location.href = url;
       return true;
+    },
+    openDeleteAccountModal: () => {
+      const modal = document.getElementById("deleteAccountModal");
+      if (modal) {
+        modal.style.display = "flex";
+        document.body.style.overflow = "hidden";
+        const reasonInput = document.getElementById("deleteAccountReasonInput");
+        if (reasonInput) reasonInput.value = "";
+      }
+    },
+    closeDeleteAccountModal: () => {
+      const modal = document.getElementById("deleteAccountModal");
+      if (modal) {
+        modal.style.display = "none";
+        document.body.style.overflow = "";
+      }
+    },
+    confirmDeleteAccount: async () => {
+      const reasonInput = document.getElementById("deleteAccountReasonInput");
+      const reason = reasonInput ? reasonInput.value.trim() : "";
+      if (!reason) {
+        window.showNotification("\u274C \u8A3B\u92B7\u8CEC\u6236\u5FC5\u9808\u586B\u5BEB\u539F\u56E0\uFF01", true);
+        reasonInput?.focus();
+        return;
+      }
+      try {
+        const response = await fetch("/api/account/deactivate", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            isDeactivated: true,
+            deactivationReason: reason
+          })
+        });
+        const result = await response.json();
+        if (response.ok && result.success) {
+          window.showNotification("\u2705 \u8CEC\u865F\u5DF2\u6210\u529F\u8A3B\u92B7\uFF0C\u611F\u8B1D\u60A8\u66FE\u4F7F\u7528 ChronoTeam\uFF01");
+          Auth.closeDeleteAccountModal();
+          setTimeout(async () => {
+            await fetch("/logout", { method: "POST" });
+            window.location.href = "/";
+          }, 1500);
+        } else {
+          window.showNotification("\u274C " + (result.message || "\u8A3B\u92B7\u5931\u6557\uFF0C\u8ACB\u7A0D\u5F8C\u91CD\u8A66"), true);
+        }
+      } catch (error) {
+        console.error("\u8A3B\u92B7\u8CEC\u6236\u932F\u8AA4:", error);
+        window.showNotification("\u274C \u7DB2\u7D61\u932F\u8AA4\uFF0C\u8ACB\u7A0D\u5F8C\u91CD\u8A66", true);
+      }
     }
   };
   window.Auth = Auth;
@@ -1887,12 +1936,17 @@ var ChronoTeamApp = (() => {
         Auth.closeRegisterModal();
         Auth.closeLoginModal();
         Auth.closeLogoutModal();
+        Auth.closeDeleteAccountModal();
       }
     });
     document.addEventListener("click", (e) => {
       const logoutModal = document.getElementById("logoutModal");
       if (logoutModal && e.target === logoutModal) {
         Auth.closeLogoutModal();
+      }
+      const deleteAccountModal = document.getElementById("deleteAccountModal");
+      if (deleteAccountModal && e.target === deleteAccountModal) {
+        Auth.closeDeleteAccountModal();
       }
     });
     if (typeof window.isLoggedIn !== "undefined" && window.isLoggedIn) {

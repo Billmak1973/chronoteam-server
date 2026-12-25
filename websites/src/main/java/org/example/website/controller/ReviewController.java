@@ -359,7 +359,12 @@ public class ReviewController {
 
                 // 提取 User 信息（只取需要的字段）
                 Map<String, Object> userMap = new HashMap<>();
-                userMap.put("username", reply.getUser().getUsername());
+
+                // 【核心修改】：檢查樓中樓作者是否已註銷
+                boolean isDeactivated = reply.getUser().isDeactivated();
+                userMap.put("username", isDeactivated ? "用戶已註銷" : reply.getUser().getUsername());
+                userMap.put("isDeactivated", isDeactivated); // 額外返回狀態，方便前端置灰樣式
+
                 map.put("customer", userMap);
 
                 // 查詢當前用戶是否對這條樓中樓點讚/踩
@@ -928,7 +933,12 @@ public class ReviewController {
                 map.put("product", prodInfo);
 
                 Map<String, Object> userInfo = new HashMap<>();
-                userInfo.put("username", r.getUser().getUsername());
+
+                // 【核心修改】：檢查互動記錄作者是否已註銷
+                boolean isDeactivated = r.getUser().isDeactivated();
+                userInfo.put("username", isDeactivated ? "用戶已註銷" : r.getUser().getUsername());
+                userInfo.put("isDeactivated", isDeactivated); // 額外返回狀態
+
                 map.put("customer", userInfo);
 
                 list.add(map);
@@ -1066,7 +1076,12 @@ public class ReviewController {
             map.put("isFormatted", r.getIsFormatted());
 
             Map<String, Object> userMap = new HashMap<>();
-            userMap.put("username", r.getUser().getUsername());
+
+            // 【核心修改】：檢查根評論作者是否已註銷
+            boolean isDeactivated = r.getUser().isDeactivated();
+            userMap.put("username", isDeactivated ? "用戶已註銷" : r.getUser().getUsername());
+            userMap.put("isDeactivated", isDeactivated); // 額外返回狀態
+
             map.put("customer", userMap);
 
             //  6. 檢查當前用戶是否點贊/踩

@@ -1041,3 +1041,102 @@ body {
 #cart-delivery-dropdown select option {
     padding: 8px;
 }
+
+/* ==========================================
+   註銷賬戶彈窗專屬樣式
+   ========================================== */
+.delete-account-modal-content {
+    border-top: 4px solid #dc3545;
+}
+
+.danger-icon {
+    width: 70px;
+    height: 70px;
+    background: linear-gradient(135deg, #dc3545 0%, #a71d2a 100%);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 1.5rem;
+    box-shadow: 0 8px 20px rgba(220, 53, 69, 0.4);
+}
+
+.danger-icon i {
+    font-size: 2rem;
+    color: white;
+}
+
+.btn-confirm-delete-account {
+    padding: 0.7rem 1.5rem;
+    background: linear-gradient(135deg, #dc3545 0%, #a71d2a 100%);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: inherit;
+    font-size: 0.95rem;
+}
+
+.btn-confirm-delete-account:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(220, 53, 69, 0.4);
+}
+
+.btn-confirm-delete-account:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+    transform: none;
+}
+
+/* 取消按鈕：中性灰，與紅色確認按鈕配對，保持設計語言一致 */
+.btn-cancel-delete-account {
+    padding: 0.7rem 1.5rem;
+    background: #e9ecef;
+    color: #495057;
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.3s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    font-family: inherit;
+    font-size: 0.95rem;
+    min-width: 110px; /* 讓取消按鈕不會太窄，跟確認按鈕視覺平衡 */
+}
+
+.btn-cancel-delete-account:hover {
+    background: #dee2e6;
+    color: var(--primary);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.btn-cancel-delete-account:active {
+    transform: scale(0.96);
+}
+
+/* 可選：窄螢幕時兩個按鈕等寬堆疊，體驗更好 */
+@media (max-width: 480px) {
+    .delete-account-modal-content .modal-actions {
+        flex-direction: column;
+    }
+    .btn-cancel-delete-account,
+    .btn-confirm-delete-account {
+        width: 100%;
+        justify-content: center;
+    }
+}
+
+.deactivation-reason-box textarea:focus {
+    outline: none;
+    border-color: #dc3545;
+    box-shadow: 0 0 0 3px rgba(220, 53, 69, 0.1);
+}

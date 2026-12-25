@@ -1,6 +1,7 @@
 package org.example.website.repository;
 
 import org.example.website.entity.StockNotification;
+import org.example.website.entity.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -65,4 +66,11 @@ public interface StockNotificationRepository extends JpaRepository<StockNotifica
      * @return 訂閱記錄的分頁結果
      */
     Page<StockNotification> findByUser_UsernameOrderByCreatedAtDesc(String username, Pageable pageable);
+
+    // 刪除指定用戶的所有到貨通知訂閱
+    void deleteByUser(User user);
+
+    // 查找指定用戶且尚未發送通知 (notified = false) 的訂閱記錄
+    List<StockNotification> findByUserAndNotifiedFalse(User user);
+
 }
