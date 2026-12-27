@@ -46,12 +46,13 @@ public class Review {
     @Column(name = "parent_id")
     private Long parentId;
 
-    // 记录直接回复的评论 ID (例如：楼中楼回复 B 回复 A 时，这里存 A 的 review_id)
+    // 记录直接回复的评论 ID (例如：楼中楼回复 B 回复 楼中楼評論A 时，这里存 A 的 review_id)
     @Column(name = "reply_to_review_id")
     private Long replyToReviewId;
 
-    @Column(name = "reply_to_user", length = 50)
-    private String replyToUser;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reply_to_user_id")
+    private User replyToUser;
 
     @Column(name = "like_count", nullable = false)
     private Integer likeCount = 0;
@@ -74,5 +75,4 @@ public class Review {
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 
-    //最好的辦法是加個Boolean，就可以代表該評論的狀態，而不需要ReviewArchive
 }

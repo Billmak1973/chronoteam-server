@@ -56,8 +56,14 @@ public class ReviewArchive {
     @Column(name = "parent_id")
     private Long parentId;
 
-    @Column(name = "reply_to_user", length = 50)
-    private String replyToUser;
+    // 【核心新增】：記錄直接回覆的評論 ID (與 Review 表保持一致)
+    @Column(name = "reply_to_review_id")
+    private Long replyToReviewId;
+
+    // 【核心重構】：歸檔表同步修改，確保恢復時能正確關聯
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reply_to_user_id")
+    private User replyToUser;
 
     // 原評論的創建時間
     @Column(name = "original_created_at", nullable = false)

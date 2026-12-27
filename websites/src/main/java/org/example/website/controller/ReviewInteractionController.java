@@ -91,7 +91,7 @@ public class ReviewInteractionController {
         try {
             switch (type) {
                 case "REPLY":
-                    var replyPage = reviewRepository.findByReplyToUserAndUser_UsernameNotOrderByCreatedAtDesc(username, username, pageable);
+                    var replyPage = reviewRepository.findByReplyToUser_UsernameAndUser_UsernameNotOrderByCreatedAtDesc(username, username, pageable);
                     cleanReviews = convertReviewsToMap(replyPage.getContent(), username);
                     totalPages = replyPage.getTotalPages();
                     totalElements = replyPage.getTotalElements();

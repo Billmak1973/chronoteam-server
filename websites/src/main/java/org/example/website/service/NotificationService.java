@@ -30,9 +30,6 @@ public class NotificationService {
     public static final String TYPE_REVIEW_MENTION = "REVIEW_MENTION";
     public static final String TYPE_LIKED_ME = "LIKED_ME";
 
-    /**
-     *  核心：獲取未讀消息數量 (僅需 2 次 DB 交互：1次查時間，1次查數量)
-     */
     public long getUnreadCount(String username, String type) {
         // 1. 獲取該用戶該類型的最後查看時間 (只需查一次)
         Optional<UserInteractionStats> statsOpt = statsRepository.findByUser_UsernameAndType(username, type);
@@ -47,15 +44,16 @@ public class NotificationService {
 
         // 2. 根據類型調用 Repository 進行一次性統計 (只需查一次)
         if (TYPE_REVIEW_REPLY.equals(type)) {
-            return reviewRepository.countUnreadReplies(username, lastViewedAt);
+            // 【核心修復】：先查詢 User 實體，再傳入 Repository
+            User user = userRepository.findByUsername(username).orElse(null);
+            if (user == null) return 0;
+            return reviewRepository.countUnreadReplies(user, username, lastViewedAt);
         } else if (TYPE_REVIEW_MENTION.equals(type)) {
             return reviewRepository.countUnreadMentions("@" + username, username, lastViewedAt);
-        }else if (TYPE_LIKED_ME.equals(type)) {
+        } else if (TYPE_LIKED_ME.equals(type)) {
             // 统计别人点赞我的评论
             return reviewRepository.countUnreadLikes(username, lastViewedAt);
         }
-
-
         return 0;
     }
 

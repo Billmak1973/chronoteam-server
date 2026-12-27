@@ -2,6 +2,7 @@ package org.example.website.repository;
 
 import io.lettuce.core.dynamic.annotation.Param;
 import org.example.website.entity.Review;
+import org.example.website.entity.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -94,16 +95,11 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     /**
      * 【回覆我的】：分頁查詢別人回覆當前用戶的評論，按創建時間降序排列。
      * <p>
-     * 條件：replyToUser = 當前用戶 且 發送者 != 當前用戶。
+     * 條件：replyToUser.username = 當前用戶 且 發送者 != 當前用戶。
      * </p>
-     *
-     * @param replyToUser 被回覆的用戶名 (當前用戶)
-     * @param notUsername 排除的用戶名 (當前用戶，防止自己回覆自己也被統計)
-     * @param pageable    分頁與排序參數對象
-     * @return 評論分頁結果
      */
-    Page<Review> findByReplyToUserAndUser_UsernameNotOrderByCreatedAtDesc(
-            String replyToUser,
+    Page<Review> findByReplyToUser_UsernameAndUser_UsernameNotOrderByCreatedAtDesc(
+            String replyToUsername, // 參數名可改可不改，但類型必須是 String
             String notUsername,
             Pageable pageable
     );
@@ -138,19 +134,21 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
      */
     long countByProduct_ProductIdAndPinned(Integer productId, Boolean pinned);
 
+
     /**
      * 【高效統計】：統計用戶收到的「回覆我」的未讀數量。
      * <p>
      * 邏輯：查找 replyToUser = 當前用戶，且創建時間 > 最後查看時間 的記錄總數。
-     * 避免加載完整列表，直接通過 COUNT 查詢提升性能。
      * </p>
-     *
-     * @param username     當前用戶名
-     * @param lastViewedAt 用戶最後查看該類型消息的時間
-     * @return 未讀回覆數量
      */
-    @Query("SELECT COUNT(r) FROM Review r WHERE r.replyToUser = :username AND r.createdAt > :lastViewedAt")
-    long countUnreadReplies(@Param("username") String username, @Param("lastViewedAt") LocalDateTime lastViewedAt);
+    @Query("SELECT COUNT(r) FROM Review r " +
+            "WHERE r.replyToUser = :user " +
+            "AND r.user.username <> :username " +
+            "AND r.parentId IS NOT NULL " +
+            "AND r.createdAt > :lastViewedAt")
+    long countUnreadReplies(@Param("user") User user,
+                            @Param("username") String username,
+                            @Param("lastViewedAt") LocalDateTime lastViewedAt);
 
     /**
      * 【高效統計】：統計用戶收到的「@我的」未讀數量。
@@ -183,23 +181,6 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     @Query("SELECT r FROM Review r WHERE r.reviewId IN (SELECT rr.reviewId FROM ReviewReaction rr WHERE rr.user.username = :username AND rr.reactionType = 'LIKE')")
     Page<Review> findReviewsLikedByMe(@Param("username") String username, Pageable pageable);
 
-    /**
-     * 分頁查詢別人點贊了當前用戶的評論列表（排除自己點贊自己）。
-     *
-     * @param reviewAuthorUsername 評論作者用戶名
-     * @param excludeUsername      需要排除的用戶名 (通常為評論作者本人)
-     * @param pageable             分頁與排序參數對象
-     * @return 評論分頁結果
-     */
-    @Query("SELECT r FROM Review r WHERE r.user.username = :reviewAuthorUsername " +
-            "AND r.reviewId IN (SELECT rr.reviewId FROM ReviewReaction rr " +
-            "WHERE rr.reactionType = 'LIKE' AND rr.user.username <> :excludeUsername) " +
-            "ORDER BY r.createdAt DESC")
-    Page<Review> findLikesByReviewUserUsernameNotOrderByCreatedAtDesc(
-            @Param("reviewAuthorUsername") String reviewAuthorUsername,
-            @Param("excludeUsername") String excludeUsername,
-            Pageable pageable
-    );
 
     /**
      * 【高效統計】：統計未讀的點贊數量。
@@ -247,9 +228,12 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
      * 使用原生 SQL 強制指定 review_id 插入評論記錄。
      * <p>
      * 【核心業務場景】：
-     * 當管理員從 {@link } (評論歸檔) 中恢復一條被刪除的評論時，
+     * 當管理員從  (評論歸檔) 中恢復一條被刪除的評論時，
      * 必須保留其原始的 review_id、創建時間及互動數據，以確保前端跳轉鏈接和歷史數據的完整性。
      * JPA 的 save() 默認會忽略手動設置的 ID 並生成新 ID，因此必須使用原生 INSERT 語句。
+     * </p>
+     * <p>
+     * 【版本更新】：已升級支持扁平化兩層樓中樓結構，使用 reply_to_review_id 和 reply_to_user_id 關聯。
      * </p>
      *
      * @param reviewId         原始評論 ID
@@ -258,8 +242,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
      * @param prodId           商品 ID
      * @param rating           評分
      * @param content          純文本內容
-     * @param parentId         父評論 ID (樓中樓用)
-     * @param replyToUser      回覆的目標用戶名
+     * @param parentId         父評論 ID (樓中樓用，永遠指向根評論)
+     * @param replyToReviewId  直接回覆的評論 ID (若回覆根評論則為 null)
+     * @param replyToUserId    回覆的目標用戶 ID (外鍵關聯)
      * @param likeCount        恢復時的點贊數
      * @param dislikeCount     恢復時的踩數
      * @param pinned           是否置頂 (恢復後默認為 false)
@@ -270,10 +255,10 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     @Modifying
     @Transactional
     @Query(value = "INSERT INTO review (review_id, order_no, user_id, prod_id, rating, content, " +
-            "parent_id, reply_to_user, like_count, dislike_count, pinned, formatted_content, " +
+            "parent_id, reply_to_review_id, reply_to_user_id, like_count, dislike_count, pinned, formatted_content, " +
             "is_formatted, created_at) " +
             "VALUES (:reviewId, :orderNo, :userId, :prodId, :rating, :content, " +
-            ":parentId, :replyToUser, :likeCount, :dislikeCount, :pinned, :formattedContent, " +
+            ":parentId, :replyToReviewId, :replyToUserId, :likeCount, :dislikeCount, :pinned, :formattedContent, " +
             ":isFormatted, :createdAt)", nativeQuery = true)
     void insertReviewWithOriginalId(
             @org.springframework.data.repository.query.Param("reviewId") Long reviewId,
@@ -283,13 +268,15 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             @org.springframework.data.repository.query.Param("rating") Double rating,
             @org.springframework.data.repository.query.Param("content") String content,
             @org.springframework.data.repository.query.Param("parentId") Long parentId,
-            @org.springframework.data.repository.query.Param("replyToUser") String replyToUser,
+            @org.springframework.data.repository.query.Param("replyToReviewId") Long replyToReviewId, // 【新增參數】
+            @org.springframework.data.repository.query.Param("replyToUserId") Long replyToUserId,     // 【修改參數名】
             @org.springframework.data.repository.query.Param("likeCount") Integer likeCount,
             @org.springframework.data.repository.query.Param("dislikeCount") Integer dislikeCount,
             @org.springframework.data.repository.query.Param("pinned") Boolean pinned,
             @org.springframework.data.repository.query.Param("formattedContent") String formattedContent,
             @org.springframework.data.repository.query.Param("isFormatted") Boolean isFormatted,
-            @org.springframework.data.repository.query.Param("createdAt") LocalDateTime createdAt);
+            @org.springframework.data.repository.query.Param("createdAt") LocalDateTime createdAt
+    );
 
     /**
      * 根據用戶名和評論類型篩選：分頁查詢當前用戶發表的「根評論」，按創建時間降序排列。

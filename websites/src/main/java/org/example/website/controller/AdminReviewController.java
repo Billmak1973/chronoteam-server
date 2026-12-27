@@ -138,8 +138,12 @@ public class AdminReviewController {
             Map<String, Object> userInfo = new HashMap<>();
             if (review.getUser() != null && review.getUser().getId() != null) {
                 User user = userMap.get(review.getUser().getId());
+                boolean deactivated = user != null && user.isDeactivated();
                 userInfo.put("username", user != null ? user.getUsername() : "未知");
                 userInfo.put("id", user != null ? user.getId() : null);
+                userInfo.put("isDeactivated", deactivated); // 回傳註銷狀態
+            } else {
+                userInfo.put("isDeactivated", false); // 兜底，防止前端 undefined
             }
             item.put("user", userInfo);
 

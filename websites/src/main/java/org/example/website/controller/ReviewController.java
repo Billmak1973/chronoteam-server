@@ -93,7 +93,7 @@ public class ReviewController {
 
     @Operation(
             summary = "提交評論或回覆",
-            description = "支援根評論與樓中樓回覆。若為富文本將自動進行 XSS 清理。管理員可繞過訂單校驗直接發表官方備註。"
+            description = "支援根評論與樓中樓回覆。若為富文本將自動進行 XSS 清理。管理員可繞過訂單校驗直接發表官方備註。採用扁平化兩層結構，所有樓中樓的 parentId 均指向根評論。"
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "提交成功"),
@@ -104,7 +104,7 @@ public class ReviewController {
     @PostMapping("/submit")
     public ResponseEntity<Result> submitReview(
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
-                    description = "評論數據。根評論必填: productId, content, rating, orderNo。回覆選填: parentId, replyToUser",
+                    description = "評論數據。根評論必填: productId, content, rating, orderNo。回覆選填: parentId (欲回覆的評論ID), replyToUser",
                     required = true
             )
             @RequestBody Map<String, Object> request,
@@ -132,14 +132,6 @@ public class ReviewController {
             if (adminPenaltyService.isBlacklisted(username)) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN)
                         .body(new Result(false, "BLACKLISTED", "您已被管理員永久拉黑，無法發表評論或回復"));
-            }
-
-            String replyToUser = (String) request.get("replyToUser");
-            if (replyToUser != null && !replyToUser.trim().isEmpty()) {
-                if (userBlockService.isBlocked(username, replyToUser)) {
-                    return ResponseEntity.badRequest()
-                            .body(Result.error("您已禁言對方，因此無法回復"));
-                }
             }
 
             // 2. 驗證 productId
@@ -178,8 +170,6 @@ public class ReviewController {
                     safeHtml.contains("<font") || safeHtml.contains("<span") || safeHtml.contains("<div") ||
                     safeHtml.contains("<s>") || safeHtml.contains("<mark");
 
-            Long parentId = request.get("parentId") != null ? Long.valueOf(request.get("parentId").toString()) : null;
-
             Product product = productRepository.findById(productId)
                     .orElseThrow(() -> new RuntimeException("商品不存在"));
 
@@ -199,12 +189,55 @@ public class ReviewController {
                 review.setIsFormatted(false);
             }
 
-            if (parentId != null) {
+            // ==========================================
+            // 【核心修改 2】：扁平化兩層樓中樓邏輯
+            // ==========================================
+            Long inputParentId = request.get("parentId") != null ? Long.valueOf(request.get("parentId").toString()) : null;
+
+            if (inputParentId != null) {
                 // ================= 樓中樓回覆邏輯 =================
-                review.setParentId(parentId);
-                review.setReplyToUser(replyToUser);
+                Review targetReview = reviewRepository.findById(inputParentId)
+                        .orElseThrow(() -> new RuntimeException("要回覆的評論不存在"));
+
+                // 【核心修正】：被回覆者 = 目標評論的作者（單一數據源，不信任前端傳的 ID）
+                User targetUserEntity = targetReview.getUser();
+                String finalReplyToUsername = targetUserEntity.getUsername();
+
+                Long finalParentId;
+                Long replyToReviewId;
+                if (targetReview.getParentId() == null) {
+                    // 情況 A：回覆根評論（一級回覆）
+                    finalParentId = targetReview.getReviewId();
+                    replyToReviewId = null;
+                } else {
+                    // 情況 B：回覆樓中樓（二級回覆）
+                    finalParentId = targetReview.getParentId();
+                    replyToReviewId = targetReview.getReviewId();
+                }
+
+                // 檢查禁言（用真實的被回覆者用戶名）
+                if (userBlockService.isBlocked(username, finalReplyToUsername)) {
+                    return ResponseEntity.badRequest()
+                            .body(Result.error("您已禁言對方，因此無法回復"));
+                }
+
+                // 4. 賦值
+                review.setParentId(finalParentId);
+                review.setReplyToReviewId(replyToReviewId);
+                review.setReplyToUser(targetUserEntity);
                 review.setOrderNo(null);
                 review.setRating(null);
+
+                // 5. 推送通知
+                if (!finalReplyToUsername.equals(username)) {
+                    try {
+                        long newCount = notificationService.getUnreadCount(
+                                finalReplyToUsername, NotificationService.TYPE_REVIEW_REPLY);
+                        pushService.pushNotificationUpdate(finalReplyToUsername, "REPLY", newCount);
+                    } catch (Exception e) {
+                        System.err.println("推送回覆通知失敗: " + e.getMessage());
+                    }
+                }
             } else {
                 // ================= 根評論邏輯 =================
                 boolean isAdmin = "admin".equals(username) ||
@@ -236,45 +269,18 @@ public class ReviewController {
                     product.setTotalScore(currentScore == null ? BigDecimal.valueOf(rating) : currentScore.add(BigDecimal.valueOf(rating)));
                     productRepository.save(product);
                 }
+
+                // 根評論的關聯字段必須為 null
                 review.setParentId(null);
+                review.setReplyToReviewId(null);
                 review.setReplyToUser(null);
-            }
 
-            // 保存評論到數據庫
-            reviewRepository.save(review);
-
-            // ==========================================
-            // 【核心新增】：實時推送通知邏輯
-            // ==========================================
-
-            // 情況 A：這是樓中樓回覆 -> 通知原評論作者 (TYPE_REVIEW_REPLY)
-            if (parentId != null) {
-                Review parentReview = reviewRepository.findById(parentId).orElse(null);
-                if (parentReview != null && parentReview.getUser() != null) {
-                    String targetUser = parentReview.getUser().getUsername();
-                    // 不通知自己
-                    if (!targetUser.equals(username)) {
-                        try {
-                            // 獲取最新的未讀數量 (基於剛剛保存的數據)
-                            long newCount = notificationService.getUnreadCount(targetUser, NotificationService.TYPE_REVIEW_REPLY);
-                            // 推送 WebSocket/SSE 消息
-                            pushService.pushNotificationUpdate(targetUser, "REPLY", newCount);
-                        } catch (Exception e) {
-                            System.err.println("推送回覆通知失敗: " + e.getMessage());
-                        }
-                    }
-                }
-            }
-            // 情況 B：這是根評論 -> 檢查是否有 @某人 (TYPE_REVIEW_MENTION)
-            else {
-                // 簡單的正則匹配 @username (支持中文、英文、數字、下劃線)
-                // 注意：這裡假設用戶名不包含特殊字符，根據實際需求調整正則
+                // 情況 B：這是根評論 -> 檢查是否有 @某人 (TYPE_REVIEW_MENTION)
                 java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("@([\\w\\u4e00-\\u9fa5]+)");
                 java.util.regex.Matcher matcher = pattern.matcher(plainText);
 
                 while (matcher.find()) {
                     String mentionedUser = matcher.group(1);
-                    // 不通知自己，且確保用戶存在
                     if (!mentionedUser.equals(username) && userRepository.existsByUsername(mentionedUser)) {
                         try {
                             long newCount = notificationService.getUnreadCount(mentionedUser, NotificationService.TYPE_REVIEW_MENTION);
@@ -285,7 +291,9 @@ public class ReviewController {
                     }
                 }
             }
-            // ==========================================
+
+            // 保存評論到數據庫
+            reviewRepository.save(review);
 
             return ResponseEntity.ok(Result.ok("提交成功"));
 
@@ -355,7 +363,15 @@ public class ReviewController {
                 map.put("createdAt", reply.getCreatedAt());
                 map.put("likeCount", reply.getLikeCount());
                 map.put("dislikeCount", reply.getDislikeCount());
-                map.put("replyToUser", reply.getReplyToUser());
+                // 【核心修復】：被回覆者若已註銷，同樣顯示「用戶已註銷」
+                User replyToUserEntity = reply.getReplyToUser();
+                if (replyToUserEntity != null) {
+                    map.put("replyToUser", replyToUserEntity.isDeactivated()
+                            ? "用戶已註銷" : replyToUserEntity.getUsername());
+                } else {
+                    map.put("replyToUser", null);
+                }
+                map.put("replyToReviewId", reply.getReplyToReviewId()); // 【核心補充】：記錄實際回覆的樓中樓 ID
 
                 // 提取 User 信息（只取需要的字段）
                 Map<String, Object> userMap = new HashMap<>();
@@ -577,7 +593,7 @@ public class ReviewController {
             Long relatedReviewId = review.getReviewId();
 
             // ==========================================
-            //  【核心新增】：將評論歸檔到 ReviewArchive (無論是用戶自己刪還是管理員刪，都會執行這裡)
+            // 將評論歸檔到 ReviewArchive (無論是用戶自己刪還是管理員刪，都會執行這裡)
             ReviewArchive archive = new ReviewArchive();
             archive.setOriginalReviewId(relatedReviewId);
             archive.setProductId(product.getProductId());
@@ -585,7 +601,8 @@ public class ReviewController {
             archive.setContent(deletedContent);
             archive.setRating(rating);
             archive.setParentId(review.getParentId());
-            archive.setReplyToUser(review.getReplyToUser());
+            archive.setReplyToReviewId(review.getReplyToReviewId());
+            archive.setReplyToUser(review.getReplyToUser()); // 現在兩邊都是 User 實體，直接賦值即可
             archive.setOriginalCreatedAt(review.getCreatedAt());
             archive.setOrderNo(review.getOrderNo());
             archive.setFormattedContent(review.getFormattedContent());
@@ -850,7 +867,7 @@ public class ReviewController {
                     resultPage = reviewRepository.findByUser_UsernameOrderByCreatedAtDesc(username, pageable);
                     break;
                 case "REPLY":
-                    resultPage = reviewRepository.findByReplyToUserAndUser_UsernameNotOrderByCreatedAtDesc(username, username, pageable);
+                    resultPage = reviewRepository.findByReplyToUser_UsernameAndUser_UsernameNotOrderByCreatedAtDesc(username, username, pageable);
                     break;
                 case "MENTION":
                     String keyword = "@" + username;
@@ -884,7 +901,9 @@ public class ReviewController {
                     map.put("createdAt", r.getCreatedAt());
                     map.put("rating", r.getRating());
                     map.put("parentId", r.getParentId());
-                    map.put("replyToUser", r.getReplyToUser());
+                    map.put("replyToUser", r.getReplyToUser() != null
+                            ? r.getReplyToUser().getUsername() : null);
+                    map.put("replyToReviewId", r.getReplyToReviewId());
                     map.put("likeCount", r.getLikeCount());
                     map.put("updatedAt", likeTime); // 點贊時間
 
@@ -923,9 +942,10 @@ public class ReviewController {
                 map.put("createdAt", r.getCreatedAt());
                 map.put("rating", r.getRating());
                 map.put("parentId", r.getParentId());
-                map.put("replyToUser", r.getReplyToUser());
+                map.put("replyToUser", r.getReplyToUser() != null
+                        ? r.getReplyToUser().getUsername() : null);
                 map.put("likeCount", r.getLikeCount());
-                map.put("updatedAt", r.getCreatedAt());//无法解析 'Review' 中的方法 'getUpdatedAt'
+                map.put("updatedAt", r.getCreatedAt());
 
                 Map<String, Object> prodInfo = new HashMap<>();
                 prodInfo.put("id", r.getProduct().getProductId());
@@ -1074,6 +1094,7 @@ public class ReviewController {
             map.put("replyCount", replyCounts.getOrDefault(r.getReviewId(), 0L));
             map.put("formattedContent", r.getFormattedContent());
             map.put("isFormatted", r.getIsFormatted());
+            map.put("replyToReviewId", r.getReplyToReviewId());
 
             Map<String, Object> userMap = new HashMap<>();
 
@@ -1180,7 +1201,6 @@ public class ReviewController {
             // 【核心新增】：檢查樓中樓的父評論是否存在
             // ==========================================
             if (archive.getParentId() != null) {
-                // 如果是樓中樓回覆，必須確保其父評論（根評論）仍然存在于 review 表中
                 boolean parentExists = reviewRepository.existsById(archive.getParentId());
                 if (!parentExists) {
                     return ResponseEntity.badRequest()
@@ -1197,11 +1217,9 @@ public class ReviewController {
                 Product product = productRepository.findById(archive.getProductId())
                         .orElseThrow(() -> new RuntimeException("商品不存在"));
 
-                // 恢復評論總數
                 Integer currentCount = product.getTotalReviewCount();
                 product.setTotalReviewCount(currentCount == null ? 1 : currentCount + 1);
 
-                // 恢復總評分
                 BigDecimal currentScore = product.getTotalScore();
                 BigDecimal ratingValue = BigDecimal.valueOf(archive.getRating());
                 product.setTotalScore(currentScore == null ? ratingValue : currentScore.add(ratingValue));
@@ -1209,44 +1227,26 @@ public class ReviewController {
                 productRepository.save(product);
             }
 
-            // 5. 恢復評論到 Review 表
-            Review restoredReview = new Review();
-            restoredReview.setReviewId(archive.getOriginalReviewId());
-            restoredReview.setUser(archive.getAuthor());
-            restoredReview.setProduct(productRepository.findById(archive.getProductId())
-                    .orElseThrow(() -> new RuntimeException("商品不存在")));
-            restoredReview.setOrderNo(archive.getOrderNo());
-            restoredReview.setContent(archive.getContent());
-            restoredReview.setFormattedContent(archive.getFormattedContent());
-            restoredReview.setIsFormatted(archive.getIsFormatted());
-            restoredReview.setRating(archive.getRating());
-
-            // 樓中樓相關字段會在此處被正確恢復
-            restoredReview.setParentId(archive.getParentId());
-            restoredReview.setReplyToUser(archive.getReplyToUser());
-
-            restoredReview.setLikeCount(archive.getLikeCountAtDelete() != null ? archive.getLikeCountAtDelete() : 0);
-            restoredReview.setDislikeCount(archive.getDislikeCountAtDelete() != null ? archive.getDislikeCountAtDelete() : 0);
-            restoredReview.setPinned(false); // 恢復後取消置頂
-            restoredReview.setCreatedAt(archive.getOriginalCreatedAt());
-
-//            reviewRepository.save(restoredReview);
+            // ==========================================
             // 5. 恢復評論到 Review 表 (使用原生 SQL 強制復用原 ID)
+            // 【核心修復】：徹底刪除 reviewRepository.save()，避免主鍵衝突！
+            // ==========================================
             reviewRepository.insertReviewWithOriginalId(
-                    archive.getOriginalReviewId(),
-                    archive.getOrderNo(),
-                    archive.getAuthor().getId(),
-                    archive.getProductId(),
-                    archive.getRating(),
-                    archive.getContent(),
-                    archive.getParentId(),
-                    archive.getReplyToUser(),
-                    archive.getLikeCountAtDelete() != null ? archive.getLikeCountAtDelete() : 0,
-                    archive.getDislikeCountAtDelete() != null ? archive.getDislikeCountAtDelete() : 0,
-                    false, // 恢復後取消置頂
-                    archive.getFormattedContent(),
-                    archive.getIsFormatted(),
-                    archive.getOriginalCreatedAt()
+                    archive.getOriginalReviewId(),          // 1. reviewId
+                    archive.getOrderNo(),                   // 2. orderNo
+                    archive.getAuthor().getId(),            // 3. userId
+                    archive.getProductId(),                 // 4. prodId
+                    archive.getRating(),                    // 5. rating
+                    archive.getContent(),                   // 6. content
+                    archive.getParentId(),                  // 7. parentId
+                    archive.getReplyToReviewId(),           // 8. replyToReviewId (新增：精準定位樓中樓)
+                    archive.getReplyToUser() != null ? archive.getReplyToUser().getId() : null, // 9. replyToUserId (修改：從 User 實體提取 ID)
+                    archive.getLikeCountAtDelete() != null ? archive.getLikeCountAtDelete() : 0, // 10. likeCount
+                    archive.getDislikeCountAtDelete() != null ? archive.getDislikeCountAtDelete() : 0, // 11. dislikeCount
+                    false,                                  // 12. pinned (恢復後默認取消置頂)
+                    archive.getFormattedContent(),          // 13. formattedContent
+                    archive.getIsFormatted(),               // 14. isFormatted
+                    archive.getOriginalCreatedAt()          // 15. createdAt
             );
 
             // 6. 發送通知給用戶 (動態調整文案)

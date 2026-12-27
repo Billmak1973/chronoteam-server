@@ -2351,7 +2351,12 @@
             return `
             <tr data-username="${user.username || ''}" data-userid="${user.id || ''}" data-parentid="${review.parentId ? 'reply' : 'root'}">
                 <td style="color: var(--gray); font-family: monospace;">${review.reviewId}</td>
-                <td>${user.username || '未知'}</td>
+                <td>
+                    <span style="${user.isDeactivated ? 'text-decoration: line-through; color: #adb5bd; font-weight: 600;' : ''}"
+                          title="${user.isDeactivated ? '該用戶已註銷' : ''}">
+                        ${user.username || '未知'}
+                    </span>
+                </td>
                 <td><span class="text-truncate" title="${product.description || ''}">${product.description || '未知商品'}</span></td>
                 <td>${ratingHtml}</td>
                 <td><span class="text-truncate" title="${review.content}">${review.content}</span></td>
@@ -2751,7 +2756,7 @@
                     showNotification('❌ ' + result.message, true);
                 }
             } catch (e) {showNotification('❌ 網絡錯誤', true);}
-            finally {}
+            finally { }
         };
         window.confirmDeleteReview = AdminReviews.confirmDeleteReview;
 
